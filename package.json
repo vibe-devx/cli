@@ -1,0 +1,27 @@
+{
+  "name": "@kliezer/cli",
+  "private": true,
+  "version": "0.0.0",
+  "description": "KliEzer command line: sign in with an API key, pull, push and run your apps locally.",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "bin": {
+    "kliezer": "dist/index.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "pretest": "npm run build",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.7",
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.2"
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "paths": [
+    "src/credentials.ts",
+    "src/client.ts",
+    ".github/",
+    "package.json",
+    "package-lock.json"
+  ]
+}

@@ -1,0 +1,19 @@
+# The risk-review gate (hub kb/process/agent-ops.md § Model routing, C31 D3), as admin's: a PR that changes a path in
+# .github/risk-paths.json is labelled `risk` and stays red until `lead-reviewed` is added by an allowed actor for its head. The
+# logic is the hub's reusable workflow; this file only calls it. It is the only workflow that runs on label events (ci.yml
+# lists none). The job is named like the called one, so the required status check context is `risk-review / risk-review`.
+# It needs the secret HUB_READ_TOKEN (read access to vibe-devx/apps, which is private); without it the gate fails, red,
+# never a pass.
+name: risk-review
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+jobs:
+  risk-review:
+    uses: vibe-devx/apps/.github/workflows/risk-review.yml@main
+    permissions:
+      contents: read
+      pull-requests: write
+      issues: write
+    secrets:
+      hub-token: ${{ secrets.HUB_READ_TOKEN }}
