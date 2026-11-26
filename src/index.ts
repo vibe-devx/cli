@@ -1,14 +1,49 @@
 #!/usr/bin/env node
-// The `kliezer` bin (C28 D9). Commands arrive one per file in `src/commands/` (C28-F4-CL-2 and later); until then it prints
-// the package version.
+// The `kliezer` bin (C28 D9): one command per file in `src/commands/`. An error prints one line (`--debug` adds the
+// stack); both pass through `maskKeys`, so a key never reaches the terminal.
 import { readFileSync } from "node:fs";
+import { describeError, maskKeys } from "./client.js";
+import { defaultContext, type Context } from "./context.js";
+import { login, readSecret } from "./commands/login.js";
+import { logout } from "./commands/logout.js";
+import { projects } from "./commands/projects.js";
+import { whoami } from "./commands/whoami.js";
 
 const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string };
 
-const [arg] = process.argv.slice(2);
+const commands: Record<string, (args: string[], ctx: Context) => Promise<void>> = { login, logout, whoami, projects };
+
+const USAGE = `kliezer ${pkg.version}
+
+  kliezer login [--host <url>]  sign in with a workspace key (or KLIEZER_API_KEY)
+  kliezer logout                remove the stored key
+  kliezer whoami                the workspace, role and key in use
+  kliezer projects              the workspace's projects
+
+  --debug    print the stack of an error
+  --version  print the version
+`;
+
+const argv = process.argv.slice(2);
+const debug = argv.includes("--debug");
+const [arg, ...rest] = argv.filter((a) => a !== "--debug");
+
 if (arg === undefined || arg === "--version" || arg === "-v") {
   process.stdout.write(`${pkg.version}\n`);
+} else if (arg === "--help" || arg === "-h" || arg === "help") {
+  process.stdout.write(USAGE);
 } else {
-  process.stderr.write(`kliezer: unknown command '${arg}'\n`);
-  process.exitCode = 1;
+  const command = Object.hasOwn(commands, arg) ? commands[arg] : undefined;
+  if (!command) {
+    process.stderr.write(`kliezer: unknown command '${maskKeys(arg)}' (kliezer --help)\n`);
+    process.exitCode = 1;
+  } else {
+    try {
+      await command(rest, defaultContext(readSecret));
+    } catch (err) {
+      process.stderr.write(`kliezer: ${describeError(err)}\n`);
+      if (debug && err instanceof Error && err.stack) process.stderr.write(`${maskKeys(err.stack)}\n`);
+      process.exitCode = 1;
+    }
+  }
 }
