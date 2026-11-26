@@ -72,11 +72,16 @@ describe("login", () => {
     expect(existsSync(credFile())).toBe(false);
   });
 
-  it("stores nothing when GET /me answers 200 JSON that is not a Me (a stub or proxy)", async () => {
-    api = await startFakeApi(KEY, { getMe: () => ({ json: {}, raw: true }) });
+  it.each([
+    ["{}", {}],
+    ["no credential", { role: "admin", workspace: { id: "w", name: "Acme" } }],
+    ["a role outside the enum", { ...me(), role: KEY }],
+  ])("stores nothing when GET /me answers 200 JSON that is not a Me (%s)", async (_label, body) => {
+    api = await startFakeApi(KEY, { getMe: () => ({ json: body, raw: true }) });
     const run = await kliezer(["login", "--host", api.host], { input: `${KEY}\n` });
     expect(run.status).toBe(1);
     expect(run.stderr).toBe(`kliezer: ${api.host} answered GET /api/v1/me with JSON that is not the API's: the key was not saved\n`);
+    neverShowsKey(run);
     expect(existsSync(credFile())).toBe(false);
   });
 
@@ -131,9 +136,9 @@ describe("projects", () => {
     expect(run.status).toBe(0);
     expect(run.stdout).toBe(
       [
-        "ID     NAME               STATUS  UPDATED",
-        "prj_1  Helpdesk ?[31mred  idle    2026-11-02T00:00:00.000Z",
-        "prj_2  Second             idle    2026-11-02T00:00:00.000Z",
+        "ID     NAME              STATUS  UPDATED",
+        "prj_1  Helpdesk [31mred  idle    2026-11-02T00:00:00.000Z",
+        "prj_2  Second            idle    2026-11-02T00:00:00.000Z",
         "",
       ].join("\n"),
     );
@@ -152,6 +157,19 @@ describe("projects", () => {
       expect(run.status).toBe(0);
       neverShowsKey(run);
     }
+  });
+
+  it("refuses a projects page that is not one", async () => {
+    api = await startFakeApi(KEY, { listProjects: () => ({ json: { items: [] }, raw: true }) });
+    const run = await kliezer(["projects"], { env: { KLIEZER_API_KEY: KEY, KLIEZER_HOST: api.host } });
+    expect(run.status).toBe(1);
+    expect(run.stderr).toBe(`kliezer: ${api.host} answered GET /api/v1/projects with JSON that is not the API's\n`);
+  });
+
+  it("masks a key given as an unknown command", async () => {
+    const run = await kliezer([KEY]);
+    expect(run.status).toBe(1);
+    neverShowsKey(run);
   });
 
   it("says when the workspace has none", async () => {

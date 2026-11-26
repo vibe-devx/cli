@@ -3,7 +3,7 @@
 // `assertSameHost` refuses another host (a cloned project's `.kliezer/project.json`, CL-3). A 429 waits `Retry-After`
 // seconds and tries again; every other refusal is an `ApiError` with the answer's `{ code, message }`, and an answer that
 // is not JSON (a proxy's HTML page) is a clear error naming the host. Messages pass through `maskKeys`.
-import { createSdk, type SdkRequest, type Sdk } from "./sdk.js";
+import { createSdk, type Me, type SdkRequest, type Sdk } from "./sdk.js";
 
 export const DEFAULT_HOST = "https://app.kliezer.com";
 export const API_BASE = "/api/v1";
@@ -213,8 +213,28 @@ export function describeError(err: unknown): string {
   return mask(`${err.message}${err.code === "not_json" || err.code === "network" ? "" : ` (${err.code})`}${hint ? `. ${hint}` : ""}`);
 }
 
-/** A server string made safe for the terminal: control characters (escape sequences) become `?`, and a key in it is
- * masked (a server echoing a key in a name must not put it on stdout). */
+/** A server string made safe for the terminal: control characters (escape sequences) are dropped, then a key in it is
+ * masked (a server echoing a key in a name must not put it on stdout; dropping first so a control character cannot
+ * split a key past the mask). */
 export function printable(s: string): string {
-  return maskKeys(s.replace(/[\u0000-\u001f\u007f-\u009f]/g, "?"));
+  return maskKeys(s.replace(/[\u0000-\u001f\u007f-\u009f]/g, ""));
+}
+
+const ROLES: readonly string[] = ["owner", "admin", "editor", "viewer"] satisfies Me["role"][];
+
+/** The `GET /me` fields the commands read, checked at run time (a stub or proxy can answer 200 JSON). */
+export function isMe(me: unknown): me is Me {
+  const m = me as Partial<Me> | null;
+  return (
+    typeof m?.role === "string" &&
+    ROLES.includes(m.role) &&
+    typeof m.workspace?.id === "string" &&
+    (typeof m.workspace.name === "string" || m.workspace.name === null) &&
+    typeof m.credential?.expires_at === "string"
+  );
+}
+
+/** The error for a 200 JSON answer that is not the document's shape. */
+export function notTheApi(host: string, route: string): Error {
+  return new Error(`${host} answered GET ${API_BASE}${route} with JSON that is not the API's`);
 }

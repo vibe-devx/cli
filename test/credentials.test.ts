@@ -148,6 +148,16 @@ describe("removeCredentials", () => {
     expect(existsSync(credentialsPath(dir))).toBe(false);
     expect(removeCredentials(dir)).toBe(false);
   });
+
+  it.skipIf(!posix)("refuses a config directory that is a symlink and removes nothing through it", () => {
+    const elsewhere = join(tmp, "elsewhere");
+    mkdirSync(elsewhere);
+    writeFileSync(join(elsewhere, "credentials.json"), "{}", { mode: 0o600 });
+    mkdirSync(join(tmp, "home", ".config"), { recursive: true });
+    symlinkSync(elsewhere, dir);
+    expect(() => removeCredentials(dir)).toThrow(/not a directory \(a link\?\)/);
+    expect(existsSync(join(elsewhere, "credentials.json"))).toBe(true);
+  });
 });
 
 describe("resolveCredentials", () => {

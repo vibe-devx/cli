@@ -35,7 +35,7 @@ if (arg === undefined || arg === "--version" || arg === "-v") {
 } else {
   const command = Object.hasOwn(commands, arg) ? commands[arg] : undefined;
   if (!command) {
-    process.stderr.write(`kliezer: unknown command '${arg}' (kliezer --help)\n`);
+    process.stderr.write(`kliezer: unknown command '${maskKeys(arg)}' (kliezer --help)\n`);
     process.exitCode = 1;
   } else {
     try {

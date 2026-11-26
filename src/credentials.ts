@@ -151,8 +151,10 @@ export function loadCredentials(dir: string): Credentials | null {
 export function removeCredentials(dir: string): boolean {
   const file = credentialsPath(dir);
   try {
+    if (!lstatSync(dir).isDirectory()) throw new CredentialsError(`${dir} is not a directory (a link?); refusing to remove a key through it`);
     lstatSync(file);
   } catch (err) {
+    if (err instanceof CredentialsError) throw err;
     if (code(err) === "ENOENT") return false;
     throw new CredentialsError(`cannot read ${file} (${code(err)})`);
   }

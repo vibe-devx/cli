@@ -164,8 +164,12 @@ describe("masking", () => {
     expect(describeError(new Error(`bad ${KEY}`))).toBe(`bad ${KEY.slice(0, 12)}…`);
   });
 
-  it("printable turns terminal escapes from a server string into ?", () => {
-    expect(printable("Acme\u001b[2J\u0007")).toBe("Acme?[2J?");
+  it("printable drops terminal control characters from a server string", () => {
+    expect(printable("Acme\u001b[2J\u0007")).toBe("Acme[2J");
+  });
+
+  it("printable masks a key split by a control character", () => {
+    expect(printable(`${KEY.slice(0, 12)}\u001b${KEY.slice(12)}`)).toBe(`${KEY.slice(0, 12)}…`);
   });
 
   it("printable also masks a key inside a server string", () => {
