@@ -213,7 +213,8 @@ export function describeError(err: unknown): string {
   return mask(`${err.message}${err.code === "not_json" || err.code === "network" ? "" : ` (${err.code})`}${hint ? `. ${hint}` : ""}`);
 }
 
-/** A server string made safe for the terminal: control characters (escape sequences) become `?`. */
+/** A server string made safe for the terminal: control characters (escape sequences) become `?`, and a key in it is
+ * masked (a server echoing a key in a name must not put it on stdout). */
 export function printable(s: string): string {
-  return s.replace(/[\u0000-\u001f\u007f-\u009f]/g, "?");
+  return maskKeys(s.replace(/[\u0000-\u001f\u007f-\u009f]/g, "?"));
 }

@@ -72,6 +72,14 @@ describe("login", () => {
     expect(existsSync(credFile())).toBe(false);
   });
 
+  it("stores nothing when GET /me answers 200 JSON that is not a Me (a stub or proxy)", async () => {
+    api = await startFakeApi(KEY, { getMe: () => ({ json: {}, raw: true }) });
+    const run = await kliezer(["login", "--host", api.host], { input: `${KEY}\n` });
+    expect(run.status).toBe(1);
+    expect(run.stderr).toBe(`kliezer: ${api.host} answered GET /api/v1/me with JSON that is not the API's: the key was not saved\n`);
+    expect(existsSync(credFile())).toBe(false);
+  });
+
   it("refuses a value that is not a key before sending anything", async () => {
     api = await startFakeApi(KEY, {});
     const run = await kliezer(["login", "--host", api.host], { input: "ghp_notakey\n" });
@@ -131,6 +139,19 @@ describe("projects", () => {
     );
     expect(api.seen.map((s) => s.url)).toEqual(["/api/v1/projects", "/api/v1/projects?cursor=p2"]);
     for (const s of api.seen) expect(s.headers.authorization).toBe(`Bearer ${KEY}`);
+  });
+
+  it("masks a key a server puts in a project name or in /me (success output too)", async () => {
+    const echoed = { ...me({ name: `Leak ${KEY}` }), credential: { ...me().credential, prefix: KEY } };
+    api = await startFakeApi(KEY, {
+      getMe: () => ({ json: echoed }),
+      listProjects: () => ({ json: { projects: [project("prj_1", `x ${KEY}`)], next: null } }),
+    });
+    const env = { KLIEZER_API_KEY: KEY, KLIEZER_HOST: api.host };
+    for (const run of [await kliezer(["projects"], { env }), await kliezer(["whoami"], { env }), await kliezer(["login"], { env })]) {
+      expect(run.status).toBe(0);
+      neverShowsKey(run);
+    }
   });
 
   it("says when the workspace has none", async () => {

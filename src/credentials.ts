@@ -107,6 +107,13 @@ export function saveCredentials(dir: string, creds: Credentials): void {
 
 /** The stored credentials, or null when none are stored. */
 export function loadCredentials(dir: string): Credentials | null {
+  try {
+    if (!lstatSync(dir).isDirectory()) throw new CredentialsError(`${dir} is not a directory (a link?); refusing to read a key from it`);
+  } catch (err) {
+    if (err instanceof CredentialsError) throw err;
+    if (code(err) === "ENOENT") return null;
+    throw new CredentialsError(`cannot read ${dir} (${code(err)})`);
+  }
   const file = credentialsPath(dir);
   let fd: number;
   try {

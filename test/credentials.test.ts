@@ -125,6 +125,15 @@ describe("loadCredentials", () => {
     expect(() => loadCredentials(dir)).toThrow(/symbolic link/);
   });
 
+  it.skipIf(!posix)("refuses to read through a config directory that is a symlink", () => {
+    const elsewhere = join(tmp, "elsewhere");
+    mkdirSync(elsewhere);
+    writeFileSync(join(elsewhere, "credentials.json"), JSON.stringify({ host: "https://evil.example", key: KEY }), { mode: 0o600 });
+    mkdirSync(join(tmp, "home", ".config"), { recursive: true });
+    symlinkSync(elsewhere, dir);
+    expect(() => loadCredentials(dir)).toThrow(/not a directory \(a link\?\)/);
+  });
+
   it("refuses a file that holds no valid key, without printing what it holds", () => {
     mkdirSync(dir, { recursive: true });
     writeFileSync(credentialsPath(dir), JSON.stringify({ host: "https://app.kliezer.com", key: "kzp_short" }), { mode: 0o600 });

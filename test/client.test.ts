@@ -59,6 +59,7 @@ describe("the host", () => {
     expect(normalizeHost("https://app.kliezer.com/")).toBe("https://app.kliezer.com");
     expect(normalizeHost("http://127.0.0.1:4000")).toBe("http://127.0.0.1:4000");
     expect(normalizeHost("http://localhost:4000")).toBe("http://localhost:4000");
+    expect(normalizeHost("http://[::1]:4000")).toBe("http://[::1]:4000");
     expect(() => normalizeHost("http://app.kliezer.com")).toThrow(HostError);
     expect(() => normalizeHost("https://app.kliezer.com/api/v1")).toThrow(/origin only/);
     expect(() => normalizeHost("https://u:p@app.kliezer.com")).toThrow(/user name or password/);
@@ -165,5 +166,9 @@ describe("masking", () => {
 
   it("printable turns terminal escapes from a server string into ?", () => {
     expect(printable("Acme\u001b[2J\u0007")).toBe("Acme?[2J?");
+  });
+
+  it("printable also masks a key inside a server string", () => {
+    expect(printable(`Acme ${KEY}`)).toBe(`Acme ${KEY.slice(0, 12)}…`);
   });
 });

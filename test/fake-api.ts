@@ -57,6 +57,8 @@ export interface Answer {
   json?: unknown;
   text?: string;
   headers?: Record<string, string>;
+  /** Send `json` even when it does not fit the document (a stub or proxy answering 200). */
+  raw?: boolean;
 }
 
 export type Handler = (req: { query: URLSearchParams; params: Record<string, string>; seen: Seen }) => Answer;
@@ -100,7 +102,7 @@ export async function startFakeApi(key: string, handlers: Record<string, Handler
       res.writeHead(status, { "content-type": "text/plain", ...answer.headers });
       return res.end(answer.text);
     }
-    if (status >= 200 && status < 300) {
+    if (status >= 200 && status < 300 && !answer.raw) {
       const schema = route.op.responses[String(status)]?.content?.["application/json"]?.schema;
       const errors = validate(answer.json, schema);
       if (errors.length) return send(500, { message: `fake: answer does not fit the document: ${errors.join("; ")}` });
