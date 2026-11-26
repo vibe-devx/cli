@@ -10,11 +10,19 @@
   "bin": {
     "kliezer": "dist/index.js"
   },
+  "exports": {
+    "./sdk": {
+      "types": "./dist/sdk.d.ts",
+      "default": "./dist/sdk.js"
+    },
+    "./package.json": "./package.json"
+  },
   "files": [
     "dist"
   ],
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
+    "pin": "node scripts/pin.mjs",
     "typecheck": "tsc --noEmit",
     "pretest": "npm run build",
     "test": "vitest run"
