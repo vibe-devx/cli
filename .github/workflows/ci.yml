@@ -1,0 +1,40 @@
+name: ci
+
+# One job with a stable name, `ci` (branch protection requires it, C28-F4-CL-1): typecheck and the tests on Node 22 (Vitest 5
+# needs 22.12 or later), then the built bin once on Node 20, the package's `engines` floor. No `labeled`/`unlabeled`: a label
+# event would publish this job as SKIPPED, a passing state on the head that supersedes a red run; label events run
+# risk-review.yml only. The nightly (`schedule`) and a manual run repeat the job on main.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+  push:
+    branches: [main]
+  schedule:
+    - cron: "50 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ci:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: bin on Node 20
+        run: test "$(node dist/index.js --version)" = "$(node -p 'require("./package.json").version')"

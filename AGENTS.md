@@ -1,0 +1,24 @@
+# AGENTS.md
+
+The KliEzer command line, npm package `@kliezer/cli` with the bin `kliezer` (hub C28 D9): a builder (person) signs in with
+an API key and lists, pulls, pushes and runs their apps locally over the platform's public API (`/api/v1`, hub
+`kb/architecture/contracts.md`). TypeScript, ES modules, built with `tsc` to `dist/`; Vitest. Layout:
+`docs/kb/architecture.md`.
+
+- Checks before a PR: `npm run typecheck && npm test` (`npm test` builds `dist/` first and runs the built bin). CI runs
+  them in one job, `ci`, on Node 22, then the built bin on Node 20, the `engines` floor: use no Node API newer than 20.
+- **Gates** (`.github/workflows/risk-review.yml`): a PR that changes a path in `.github/risk-paths.json` is labelled `risk`
+  and stays red until the lead adds `lead-reviewed` for its head. Required checks: `ci` and `risk-review / risk-review`.
+  Label events run `risk-review.yml` only; `ci.yml` lists none.
+- **Slices:** one command per file in `src/commands/<command>.ts`; the HTTP client in `src/client.ts`; the stored key in
+  `src/credentials.ts`; the typed SDK in `src/sdk.ts`, generated from the pinned `contracts/public-api.json`, never
+  edited by hand; tests in `test/`. No shared files.
+- **The key is a secret.** It is never printed, logged, put in a URL or sent to any host but the API's. It is stored only
+  in `~/.config/kliezer/credentials.json` with mode 0600, or read from `KLIEZER_API_KEY`.
+- **No publish by hand.** `private: true` until the release task (C28-F4-CL-5): releases go from a `v*` tag through npm
+  trusted publishing (OIDC) with provenance; no npm token lives in the repo or its secrets.
+- A test must not compare a literal date with the real clock: fake the clock or pass `now`. A test never calls a live API.
+- KB: read only the docs named in your task brief (or `docs/kb/architecture.md`); open `docs/kb/INDEX.md` only to find a
+  doc the brief does not name. Update docs whose frontmatter `covers` include paths you changed.
+- Words: "builders" are the platform's customers who make apps; "end users" use generated apps (hub
+  `kb/product/glossary.md`).
