@@ -2,6 +2,8 @@
   "paths": [
     "src/credentials.ts",
     "src/client.ts",
+    "src/commands/login.ts",
+    "src/context.ts",
     ".github/",
     "package.json",
     "package-lock.json"
