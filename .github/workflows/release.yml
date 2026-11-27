@@ -1,0 +1,62 @@
+# The release (C28-F4-CL-5, F4 AC6, hub C28 D9): a tag `v*` publishes @kliezer/cli to npm through trusted publishing
+# (OIDC) with provenance. No npm token exists in the repo or its secrets: `npm publish` trades this job's OIDC token
+# (`id-token: write`) for a one-time publish credential. Without the trusted publisher on npmjs.com (@kliezer/cli →
+# vibe-devx/cli, workflow `release.yml`, no environment) the publish step fails and nothing is published; the last step
+# says so. Only tag pushes run it: no pull_request, no workflow_dispatch, no branches.
+name: release
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    # Trusted publishing needs a GitHub-hosted runner.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: install
+        run: npm ci
+      - name: typecheck
+        run: npm run typecheck
+      - name: test
+        run: npm test
+      - name: tag is the version
+        run: test "$GITHUB_REF_NAME" = "v$(node -p 'require("./package.json").version')"
+      # Trusted publishing needs npm 11.5.1 or later; Node 24 brings npm 11. No registry-url: setup-node would write an
+      # .npmrc that reads NODE_AUTH_TOKEN, and no token is used here.
+      - name: node 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: npm 11.5.1 or later
+        run: node -e 'const [a,b,c]=process.argv[1].split(".").map(Number); process.exit(a>11||(a===11&&(b>5||(b===5&&c>=1)))?0:1)' "$(npm -v)"
+      - name: publish dry run
+        run: npm publish --dry-run --provenance --access public
+      - name: publish
+        run: npm publish --provenance --access public
+      - name: say what failed
+        if: failure()
+        run: |
+          echo "::error::Nothing was published: a step before or at publish failed."
+          echo "If the publish step failed with E401, E403, E404 or ENEEDAUTH: the trusted publisher is not configured on"
+          echo "npmjs.com for @kliezer/cli (organization vibe-devx, repository cli, workflow release.yml, no environment)."
+          echo "If it failed with E422 on provenance: the repository must be public, and package.json repository.url must be"
+          echo "https://github.com/vibe-devx/cli."
