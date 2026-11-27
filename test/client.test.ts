@@ -51,6 +51,18 @@ describe("requests", () => {
     await expect(client.sdk.getMe()).rejects.toMatchObject({ code: "redirect" });
     expect(f.calls).toHaveLength(1);
   });
+
+  it("C28-F4-CL-3: sends a push's bytes as they are with their media type, and keeps a refusal's Retry-After", async () => {
+    const f = fakeFetch([json(202, { operation: "op_1" }), json(409, { code: "in_progress", message: "Still running." }, { "retry-after": "5" })]);
+    const client = createClient({ host: "https://app.kliezer.com", key: KEY, fetch: f.fn });
+    const bytes = new Uint8Array([0x1f, 0x8b, 0, 1]);
+    expect(await client.sdk.push({ id: "p_1", base: "a".repeat(40), idempotencyKey: "k-1" }, bytes)).toEqual({ operation: "op_1" });
+    const headers = f.calls[0]!.init.headers as Record<string, string>;
+    expect(headers["content-type"]).toBe("application/gzip");
+    expect(headers["idempotency-key"]).toBe("k-1");
+    expect([...(f.calls[0]!.init.body as Uint8Array)]).toEqual([0x1f, 0x8b, 0, 1]);
+    await expect(client.sdk.push({ id: "p_1", base: "a".repeat(40) }, bytes)).rejects.toMatchObject({ status: 409, code: "in_progress", retryAfter: 5 });
+  });
 });
 
 describe("the host", () => {

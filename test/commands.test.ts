@@ -1,7 +1,7 @@
 // login, logout, whoami and projects through the built bin (C28-F4-CL-2; hub C28 F4 AC1, AC2's `projects`), against the
 // fake API built from the pinned document. HOME is a temp directory, so the bin's `~/.config/kliezer` is too.
 import { spawn } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -193,4 +193,15 @@ it("the fake refuses an answer that does not fit the document", async () => {
   const run = await kliezer(["projects"], { env: { KLIEZER_API_KEY: KEY, KLIEZER_HOST: api.host } });
   expect(run.status).toBe(1);
   expect(run.stderr).toContain("fake: answer does not fit the document");
+});
+
+it("C28-F4-CL-3: the bin runs pull and push (push in a folder that is not a pulled project says so, sending nothing)", async () => {
+  api = await startFakeApi(KEY, {});
+  const help = await kliezer(["--help"]);
+  expect(help.stdout).toContain("kliezer pull <project> [dir]");
+  expect(help.stdout).toContain("kliezer push [dir]");
+  const run = await kliezer(["push"], { env: { KLIEZER_API_KEY: KEY, KLIEZER_HOST: api.host } });
+  expect(run.status).toBe(1);
+  expect(run.stderr).toBe(`kliezer: ${realpathSync(home)} is not a pulled project (no .kliezer/project.json): run kliezer pull <project> first\n`);
+  expect(api.seen).toEqual([]);
 });

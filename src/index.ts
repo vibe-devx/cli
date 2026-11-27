@@ -7,11 +7,13 @@ import { defaultContext, type Context } from "./context.js";
 import { login, readSecret } from "./commands/login.js";
 import { logout } from "./commands/logout.js";
 import { projects } from "./commands/projects.js";
+import { pull } from "./commands/pull.js";
+import { push } from "./commands/push.js";
 import { whoami } from "./commands/whoami.js";
 
 const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string };
 
-const commands: Record<string, (args: string[], ctx: Context) => Promise<void>> = { login, logout, whoami, projects };
+const commands: Record<string, (args: string[], ctx: Context) => Promise<void>> = { login, logout, whoami, projects, pull, push };
 
 const USAGE = `kliezer ${pkg.version}
 
@@ -19,6 +21,8 @@ const USAGE = `kliezer ${pkg.version}
   kliezer logout                remove the stored key
   kliezer whoami                the workspace, role and key in use
   kliezer projects              the workspace's projects
+  kliezer pull <project> [dir]  write the project's files into dir (--force: into a folder that is not empty)
+  kliezer push [dir]            push the pulled folder's files as a new version
 
   --debug    print the stack of an error
   --version  print the version

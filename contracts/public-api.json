@@ -1092,7 +1092,7 @@
           }
         ],
         "requestBody": {
-          "required": true,
+          "required": false,
           "content": {
             "application/json": {
               "schema": {
@@ -1204,6 +1204,155 @@
           },
           "400": {
             "$ref": "#/components/responses/E400"
+          },
+          "401": {
+            "$ref": "#/components/responses/E401"
+          },
+          "402": {
+            "$ref": "#/components/responses/E402"
+          },
+          "403": {
+            "$ref": "#/components/responses/E403"
+          },
+          "404": {
+            "$ref": "#/components/responses/E404"
+          },
+          "409": {
+            "$ref": "#/components/responses/E409"
+          },
+          "429": {
+            "$ref": "#/components/responses/E429"
+          },
+          "503": {
+            "$ref": "#/components/responses/E503"
+          }
+        }
+      }
+    },
+    "/projects/{id}/push": {
+      "post": {
+        "operationId": "push",
+        "summary": "Pushes the project's files (Editor): checked and built as a turn's output, then live in the preview. No credits.",
+        "x-action": "edit",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "base",
+            "in": "query",
+            "required": true,
+            "description": "The version the files were pulled at (40 hex): a push on an older one fails with `stale_base`.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "A retry with the same key answers the first request (24 h), and starts no second turn or project.",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100,
+              "pattern": "^[\\x21-\\x7e]+$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "A gzip'd tar of the project's files, paths relative to its root: at most 20 MB packed, 100 MB unpacked, 2,000 files, 1 MB a file; `.git/`, `node_modules/`, `dist/`, `.env*` and `.kliezer/` are ignored.",
+          "content": {
+            "application/gzip": {
+              "schema": {
+                "type": "string",
+                "contentEncoding": "binary"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "The push's operation; GET /projects/{id}/push/{operation} gives its result (a replay: the first request's).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PushOperation"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/E400"
+          },
+          "401": {
+            "$ref": "#/components/responses/E401"
+          },
+          "402": {
+            "$ref": "#/components/responses/E402"
+          },
+          "403": {
+            "$ref": "#/components/responses/E403"
+          },
+          "404": {
+            "$ref": "#/components/responses/E404"
+          },
+          "409": {
+            "$ref": "#/components/responses/E409"
+          },
+          "413": {
+            "$ref": "#/components/responses/E413"
+          },
+          "422": {
+            "$ref": "#/components/responses/E422"
+          },
+          "429": {
+            "$ref": "#/components/responses/E429"
+          },
+          "503": {
+            "$ref": "#/components/responses/E503"
+          }
+        }
+      }
+    },
+    "/projects/{id}/push/{operation}": {
+      "get": {
+        "operationId": "getPush",
+        "summary": "A push's state and result (kept 24 hours).",
+        "x-action": "read",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "operation",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The push.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Push"
+                }
+              }
+            }
           },
           "401": {
             "$ref": "#/components/responses/E401"
@@ -1556,6 +1705,88 @@
           "turn_id",
           "queued"
         ]
+      },
+      "PushOperation": {
+        "type": "object",
+        "properties": {
+          "operation": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "operation"
+        ]
+      },
+      "Push": {
+        "type": "object",
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "running",
+              "done",
+              "failed"
+            ]
+          },
+          "version": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[0-9a-f]{40}$"
+          },
+          "files_changed": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "preview_url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "frozen_changed": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The frozen files the push changed (a person may edit them)."
+          },
+          "error": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "string"
+                  },
+                  "message": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "code",
+                  "message"
+                ],
+                "additionalProperties": true
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why it failed, with the builder's fields of its refusal."
+          }
+        },
+        "required": [
+          "state",
+          "version",
+          "files_changed",
+          "preview_url",
+          "frozen_changed",
+          "error"
+        ]
       }
     },
     "responses": {
@@ -1678,7 +1909,7 @@
         }
       },
       "E409": {
-        "description": "`in_progress`: the first request with this Idempotency-Key still runs (Retry-After); `branch`: the route is not open on a branch; `queue_full`: a turn runs and the queue is full; `(editor's)`: the editor's own conflicts (a turn already running, nothing to publish …)",
+        "description": "`in_progress`: the first request with this Idempotency-Key still runs (Retry-After); `branch`: the route is not open on a branch; `queue_full`: a turn runs and the queue is full; `busy`: a push while a turn, a restore, a merge or another push holds the project; `(editor's)`: the editor's own conflicts (a turn already running, nothing to publish …)",
         "headers": {
           "Retry-After": {
             "description": "Seconds to wait.",
@@ -1701,7 +1932,30 @@
                   "examples": [
                     "in_progress",
                     "branch",
-                    "queue_full"
+                    "queue_full",
+                    "busy"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "E413": {
+        "description": "`too_large`: a push's archive over 20 MB packed (`limit`, bytes)",
+        "content": {
+          "application/json": {
+            "schema": {
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/Error"
+                }
+              ],
+              "properties": {
+                "code": {
+                  "type": "string",
+                  "examples": [
+                    "too_large"
                   ]
                 }
               }
@@ -1754,7 +2008,7 @@
         }
       },
       "E429": {
-        "description": "`rate_limited`: 120 requests a minute per credential (Retry-After, seconds)",
+        "description": "`rate_limited`: 120 requests a minute per credential; a push: 20 an hour per project, 60 per workspace (failed ones counted), 2 running per workspace (Retry-After, seconds)",
         "headers": {
           "Retry-After": {
             "description": "Seconds to wait.",

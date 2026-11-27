@@ -69,6 +69,13 @@ describe("the pin", () => {
     }
   });
 
+  it("C28-F4-CL-3: the pin has the two push routes, the push taking its gzip body as bytes", () => {
+    const sdk = readFileSync(join(root, "src/sdk.ts"), "utf8");
+    expect(sdk).toContain('push: (params: { id: string; base: string; idempotencyKey?: string }, body: Uint8Array): Promise<PushOperation>');
+    expect(sdk).toContain('contentType: "application/gzip", body');
+    expect(sdk).toContain("getPush: (params: { id: string; operation: string }): Promise<Push>");
+  });
+
   it("names a schema that shadows a global with a Body suffix", () => {
     expect(readFileSync(join(root, "src/sdk.ts"), "utf8")).toMatch(/^export type ErrorBody = /m);
     expect(readFileSync(join(root, "src/sdk.ts"), "utf8")).not.toMatch(/^export type Error = /m);

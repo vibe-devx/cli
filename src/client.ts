@@ -21,6 +21,8 @@ export class ApiError extends Error {
     message: string,
     readonly host: string,
     readonly fields: Record<string, unknown> = {},
+    /** The answer's `Retry-After`, in seconds (a 409 `in_progress`, a 429), or null. */
+    readonly retryAfter: number | null = null,
   ) {
     super(mask(message));
   }
@@ -88,8 +90,10 @@ export function createClient(opts: ClientOptions): Client {
     for (const [k, v] of Object.entries(req.query ?? {})) if (v !== undefined) url.searchParams.set(k, v);
     const headers: Record<string, string> = { authorization: `Bearer ${key}`, accept: accepts(req.accept), "user-agent": "kliezer-cli" };
     for (const [k, v] of Object.entries(req.headers ?? {})) if (v !== undefined) headers[k.toLowerCase()] = v;
-    const body = req.body === undefined ? undefined : JSON.stringify(req.body);
-    if (body !== undefined) headers["content-type"] = "application/json";
+    const raw = req.contentType !== undefined;
+    if (raw && !(req.body instanceof Uint8Array)) throw new Error(`a ${req.contentType} body must be bytes`);
+    const body = req.body === undefined ? undefined : raw ? new Uint8Array(req.body as Uint8Array) : JSON.stringify(req.body);
+    if (body !== undefined) headers["content-type"] = raw ? req.contentType! : "application/json";
 
     for (let attempt = 0; ; attempt++) {
       let res: Response;
@@ -190,11 +194,11 @@ async function refusal(res: Response, host: string): Promise<ApiError> {
   const code = typeof body.code === "string" ? body.code : `http_${res.status}`;
   const message = typeof body.message === "string" ? body.message : `${host} answered ${res.status}`;
   const { code: _c, message: _m, ...fields } = body;
+  const wait = retryAfter(res);
   if (res.status === 429) {
-    const wait = retryAfter(res);
-    return new ApiError(429, code, wait === null ? message : `${message} (try again in ${wait} s)`, host, fields);
+    return new ApiError(429, code, wait === null ? message : `${message} (try again in ${wait} s)`, host, fields, wait);
   }
-  return new ApiError(res.status, code, message, host, fields);
+  return new ApiError(res.status, code, message, host, fields, wait);
 }
 
 /** What a refusal means for the builder, and what to do; the platform's codes (contract 6) get a next step. */

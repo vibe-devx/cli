@@ -5,11 +5,15 @@ import { CredentialsError, defaultConfigDir, resolveCredentials, type Resolved }
 
 export interface Context {
   env: NodeJS.ProcessEnv;
+  /** The folder relative paths (`pull`'s and `push`'s `dir`) start from. */
+  cwd: string;
   out: (text: string) => void;
   err: (text: string) => void;
   configDir: string;
   fetch: typeof fetch;
   sleep?: (ms: number) => Promise<void>;
+  /** The clock (ms), faked by tests; `Date.now` when absent. */
+  now?: () => number;
   /** Reads a secret without echoing it (a TTY), or the first line of piped stdin. */
   readSecret: (prompt: string) => Promise<string>;
 }
@@ -17,6 +21,7 @@ export interface Context {
 export function defaultContext(readSecret: Context["readSecret"]): Context {
   return {
     env: process.env,
+    cwd: process.cwd(),
     out: (t) => process.stdout.write(t),
     err: (t) => process.stderr.write(t),
     configDir: defaultConfigDir(),
