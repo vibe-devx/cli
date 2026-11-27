@@ -9,7 +9,9 @@ const commands = readdirSync(dir).filter((f) => f.endsWith(".ts"));
 describe("structure", () => {
   it.each(commands)("src/commands/%s imports no other command", (file) => {
     const text = readFileSync(new URL(file, dir), "utf8");
-    const local = [...text.matchAll(/from\s+["'](\.\/[^"']+)["']/g)].map((m) => m[1]);
-    expect(local).toEqual([]);
+    const specs = [...text.matchAll(/(?:from|import)\s*\(?\s*["'](\.{1,2}\/[^"']+)["']/g)].map((m) => m[1]!);
+    // Resolved from this file: any import landing in src/commands/ (`./pull.js`, `../commands/pull.js`) is another command.
+    const commandsDir = new URL(".", new URL(file, dir)).href;
+    expect(specs.filter((s) => new URL(s, new URL(file, dir)).href.startsWith(commandsDir))).toEqual([]);
   });
 });

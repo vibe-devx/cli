@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { dev, runtimeUrl } from "../src/commands/dev.js";
-import type { Child, Context } from "../src/context.js";
+import type { Child, Context, Exit } from "../src/context.js";
 import { readProjectFile, writeProjectFile } from "../src/project-file.js";
 import { KEY, me, testContext, type FakeApi, type Handler } from "./fake-api.js";
 import { startProject, state, V1, type ProjectState } from "./fake-project.js";
@@ -29,11 +29,14 @@ interface Spawned {
   cwd: string;
   env: NodeJS.ProcessEnv;
   killed: NodeJS.Signals[];
-  exit: (code: number | null) => void;
+  exit: (e: Exit) => void;
 }
 
-/** A context whose programs are faked: npm install exits `installCode`, Vite runs until killed (or `viteCode`). */
-function devContext(opts: { answer?: string; installCode?: number; viteCode?: number | null } = {}) {
+const code = (n: number): Exit => ({ code: n, signal: null });
+const signal = (s: NodeJS.Signals): Exit => ({ code: null, signal: s });
+
+/** A context whose programs are faked: npm install ends `install` (exit 0), Vite runs until killed (or ends `vite`). */
+function devContext(opts: { answer?: string; install?: Exit; vite?: Exit } = {}) {
   const t = testContext(tmp, api!.host);
   const spawned: Spawned[] = [];
   const asked: string[] = [];
@@ -42,15 +45,15 @@ function devContext(opts: { answer?: string; installCode?: number; viteCode?: nu
   t.ctx.ask = async (q) => (asked.push(q), opts.answer ?? "");
   t.ctx.onInterrupt = (h) => ((interrupt = h), () => (interrupt = undefined));
   t.ctx.spawn = (command, args, o): Child => {
-    let exit!: (code: number | null) => void;
-    const exited = new Promise<number | null>((r) => (exit = r));
+    let exit!: (e: Exit) => void;
+    const exited = new Promise<Exit>((r) => (exit = r));
     const s: Spawned = { command, args, cwd: o.cwd, env: o.env, killed: [], exit };
     spawned.push(s);
     const isVite = args.includes("vite");
-    if (!isVite) setImmediate(() => exit(opts.installCode ?? 0));
-    else if (opts.viteCode !== undefined) setImmediate(() => exit(opts.viteCode ?? null));
+    if (!isVite) setImmediate(() => exit(opts.install ?? code(0)));
+    else if (opts.vite !== undefined) setImmediate(() => exit(opts.vite!));
     else setImmediate(() => interrupt?.()); // the builder presses Ctrl-C once Vite runs
-    return { exited, kill: (sig) => (s.killed.push(sig), exit(null)) };
+    return { exited, kill: (sig) => (s.killed.push(sig), exit(signal(sig))) };
   };
   return { ...t, spawned, asked, ctx: t.ctx as Context };
 }
@@ -135,11 +138,11 @@ describe("dev", () => {
     expect(t.out.join("")).toMatch(/Stopped\.\n$/);
   });
 
-  for (const code of [null, 130]) {
-    it(`Grok P2: Vite ending on the terminal's Ctrl-C (${code === null ? "a signal" : "exit 130"}) before dev's handler runs is a stop, not an error`, async () => {
+  for (const [what, vite] of [["SIGINT", signal("SIGINT")], ["SIGTERM", signal("SIGTERM")], ["exit 130", code(130)]] as const) {
+    it(`Grok P2: Vite ending on the terminal's Ctrl-C (${what}) before dev's handler runs is a stop, not an error`, async () => {
       await startDev("editor");
       pulled(join(tmp, "app"));
-      const t = devContext({ viteCode: code });
+      const t = devContext({ vite });
       t.ctx.cwd = join(tmp, "app");
       await dev([], t.ctx);
       expect(t.out.join("")).toMatch(/Stopped\.\n$/);
@@ -149,7 +152,7 @@ describe("dev", () => {
   it("Vite failing with another exit code is an error", async () => {
     await startDev("editor");
     pulled(join(tmp, "app"));
-    const t = devContext({ viteCode: 1 });
+    const t = devContext({ vite: code(1) });
     t.ctx.cwd = join(tmp, "app");
     await expect(dev([], t.ctx)).rejects.toThrow("Vite stopped with exit code 1");
   });
@@ -175,10 +178,19 @@ describe("dev", () => {
     expect(t.spawned[0]!.cwd).toBe(dir);
   });
 
+  it("Codex P2: npm install killed by another signal (SIGKILL) is an error, not a stop", async () => {
+    await startDev("editor");
+    pulled(join(tmp, "app"));
+    const t = devContext({ install: signal("SIGKILL") });
+    t.ctx.cwd = join(tmp, "app");
+    await expect(dev([], t.ctx)).rejects.toThrow("npm install stopped with the signal SIGKILL");
+    expect(t.spawned).toHaveLength(1);
+  });
+
   it("a failed npm install stops before Vite", async () => {
     await startDev("editor");
     pulled(join(tmp, "app"));
-    const t = devContext({ installCode: 1 });
+    const t = devContext({ install: code(1) });
     t.ctx.cwd = join(tmp, "app");
     await expect(dev([], t.ctx)).rejects.toThrow("npm install stopped with exit code 1");
     expect(t.spawned).toHaveLength(1);

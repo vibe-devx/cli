@@ -27,9 +27,14 @@ export interface Context {
   onInterrupt: (handler: () => void) => () => void;
 }
 
+/** How a program ended: its exit code, or the signal that ended it. */
+export interface Exit {
+  code: number | null;
+  signal: NodeJS.Signals | null;
+}
+
 export interface Child {
-  /** The exit code, or null when a signal ended it. */
-  exited: Promise<number | null>;
+  exited: Promise<Exit>;
   kill: (signal: NodeJS.Signals) => void;
 }
 
@@ -52,7 +57,7 @@ function spawn(command: string, args: readonly string[], opts: { cwd: string; en
   return {
     exited: new Promise((resolve, reject) => {
       child.once("error", reject);
-      child.once("exit", (code) => resolve(code));
+      child.once("exit", (code, signal) => resolve({ code, signal }));
     }),
     // On Windows `kill` would end only the shell around npm, leaving Vite on its port: end the whole tree there.
     kill: (signal) =>

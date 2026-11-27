@@ -121,11 +121,11 @@ export async function dev(args: string[], ctx: Context): Promise<void> {
       child.kill("SIGINT");
     });
     try {
-      const code = await child.exited;
-      // The terminal's Ctrl-C reaches the program too, and it may end before the handler above runs: a signal or 130
-      // (128 + SIGINT, npm's) is a stop as well.
-      if (code === null || code === 130) stopped = true;
-      if (!stopped && code !== 0) throw new Error(`${what} stopped with ${code === null ? "a signal" : `exit code ${code}`}`);
+      const { code, signal } = await child.exited;
+      // The terminal's Ctrl-C reaches the program too, and it may end before the handler above runs: SIGINT, SIGTERM or
+      // 130 (128 + SIGINT, npm's) is a stop as well. Any other signal (SIGKILL: the OS) or code is an error.
+      if (signal === "SIGINT" || signal === "SIGTERM" || code === 130) stopped = true;
+      if (!stopped && code !== 0) throw new Error(`${what} stopped with ${signal ? `the signal ${signal}` : `exit code ${code}`}`);
       return { code, stopped };
     } finally {
       off();
