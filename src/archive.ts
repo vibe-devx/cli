@@ -90,13 +90,8 @@ export function crc32(data: Uint8Array): number {
   return (c ^ 0xffffffff) >>> 0;
 }
 
-/**
- * The entries of a zip whose names `want` takes, read from its central directory; each is inflated to exactly its
- * stated size (never more than `maxEntryBytes`) and checked against its CRC. Folders are skipped; a link, an
- * encrypted entry, another method or a malformed record is a `ZipError`.
- */
-export function readZip(zip: Uint8Array, want: (path: string) => boolean, maxEntryBytes: number): ZipEntry[] {
-  const buf = Buffer.from(zip.buffer, zip.byteOffset, zip.length);
+/** The zip's central directory (`buf` from its end record on), one record at a time. */
+function* centralRecords(buf: Buffer) {
   let end = -1;
   for (let i = buf.length - 22; i >= Math.max(0, buf.length - 22 - 0xffff); i--) {
     if (buf.readUInt32LE(i) === 0x06054b50) {
@@ -109,22 +104,48 @@ export function readZip(zip: Uint8Array, want: (path: string) => boolean, maxEnt
   const cdSize = buf.readUInt32LE(end + 12);
   let at = buf.readUInt32LE(end + 16);
   if (at + cdSize > end) throw new ZipError("a zip whose central directory is out of bounds");
-  const out: ZipEntry[] = [];
   for (let i = 0; i < count; i++) {
     if (at + 46 > end || buf.readUInt32LE(at) !== 0x02014b50) throw new ZipError("a malformed central directory record");
-    const flags = buf.readUInt16LE(at + 8);
-    const method = buf.readUInt16LE(at + 10);
-    const crc = buf.readUInt32LE(at + 16);
-    const packed = buf.readUInt32LE(at + 20);
-    const size = buf.readUInt32LE(at + 24);
     const nameLen = buf.readUInt16LE(at + 28);
-    const extraLen = buf.readUInt16LE(at + 30);
-    const commentLen = buf.readUInt16LE(at + 32);
-    const madeBy = buf.readUInt16LE(at + 4) >> 8;
-    const external = buf.readUInt32LE(at + 38);
-    const local = buf.readUInt32LE(at + 42);
-    const path = buf.subarray(at + 46, at + 46 + nameLen).toString("utf8");
-    at += 46 + nameLen + extraLen + commentLen;
+    const record = {
+      flags: buf.readUInt16LE(at + 8),
+      method: buf.readUInt16LE(at + 10),
+      crc: buf.readUInt32LE(at + 16),
+      packed: buf.readUInt32LE(at + 20),
+      size: buf.readUInt32LE(at + 24),
+      madeBy: buf.readUInt16LE(at + 4) >> 8,
+      external: buf.readUInt32LE(at + 38),
+      local: buf.readUInt32LE(at + 42),
+      path: buf.subarray(at + 46, at + 46 + nameLen).toString("utf8"),
+    };
+    at += 46 + nameLen + buf.readUInt16LE(at + 30) + buf.readUInt16LE(at + 32);
+    yield record;
+  }
+}
+
+/**
+ * The paths (as stored, with the root folder) of the zip's regular files whose Unix mode has an executable bit: the
+ * builder writes a version's `100755` files `0755` in the external attributes (made by Unix). Read from the central
+ * directory alone, nothing inflated; an entry not made by Unix, a folder or a link is never executable here.
+ */
+export function zipExecutables(zip: Uint8Array): Set<string> {
+  const out = new Set<string>();
+  for (const r of centralRecords(Buffer.from(zip.buffer, zip.byteOffset, zip.length))) {
+    const mode = r.external >>> 16;
+    if (r.madeBy === 3 && !r.path.endsWith("/") && (mode & 0o170000) === 0o100000 && (mode & 0o111) !== 0) out.add(r.path);
+  }
+  return out;
+}
+
+/**
+ * The entries of a zip whose names `want` takes, read from its central directory; each is inflated to exactly its
+ * stated size (never more than `maxEntryBytes`) and checked against its CRC. Folders are skipped; a link, an
+ * encrypted entry, another method or a malformed record is a `ZipError`.
+ */
+export function readZip(zip: Uint8Array, want: (path: string) => boolean, maxEntryBytes: number): ZipEntry[] {
+  const buf = Buffer.from(zip.buffer, zip.byteOffset, zip.length);
+  const out: ZipEntry[] = [];
+  for (const { flags, method, crc, packed, size, madeBy, external, local, path } of centralRecords(buf)) {
     if (path.endsWith("/")) continue;
     const type = (external >>> 16) & 0o170000;
     if (madeBy === 3 && type !== 0 && type !== 0o100000) throw new ZipError(`the zip entry ${path} is not a regular file (a link?)`);

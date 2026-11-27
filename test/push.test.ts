@@ -98,20 +98,21 @@ describe("push", () => {
     expect(tar.get(long)!.mode).toBe(0o644);
   });
 
-  it("leaves out the slice's ignored paths, src/api/ and the root .gitignore's", async () => {
+  it("leaves out exactly what the platform keeps from the head (the builder's pushSkipped) and the root .gitignore's", async () => {
     put({
       "src/App.jsx": "a",
       "node_modules/x/index.js": "x",
       "src/node_modules/y.js": "y",
       ".git/config": "c",
       "dist/index.js": "d",
-      "src/dist/keep.js": "kept: only the root dist/ is the build",
+      "src/dist/keep.js": "sent: only the root dist/ is the build",
       ".env": "SECRET=1",
       ".env.local": "SECRET=2",
       "config/.env.production": "SECRET=3",
-      ".envs/secrets.txt": "SECRET=4",
-      "config/.env.d/key.txt": "SECRET=5",
-      "src/api/http-backend.js": "evil",
+      ".builder/state.json": "the builder's own",
+      "attachments/brief.pdf": "the client's raw file",
+      "src/api/http-backend.js": "template-owned: the platform puts the template's copy",
+      "src/api/extra.js": "sent: not template-owned",
       "debug.log": "l",
       "src/keep.log": "kept by !",
       "tmp/scratch.txt": "t",
@@ -121,14 +122,44 @@ describe("push", () => {
     });
     await startPush();
     await push(["app"], testContext(tmp, api!.host).ctx);
-    expect([...sent(pushes()[0]!).keys()].sort()).toEqual([".gitignore", "src/App.jsx", "src/dist/keep.js", "src/keep.log", "src/tmp/kept.txt"]);
+    expect([...sent(pushes()[0]!).keys()].sort()).toEqual([".gitignore", "src/App.jsx", "src/api/extra.js", "src/dist/keep.js", "src/keep.log", "src/tmp/kept.txt"]);
   });
 
-  it("round 1: the ignored names match in any case (a case-insensitive disk)", async () => {
-    put({ "src/App.jsx": "a", ".Env.prod": "SECRET=6", "lib/NODE_MODULES/z.js": "z", "Dist/x.js": "d", "SRC/API/x.js": "t" });
-    await startPush();
-    await push(["app"], testContext(tmp, api!.host).ctx);
-    expect([...sent(pushes()[0]!).keys()]).toEqual(["src/App.jsx"]);
+  describe("carry-in (avi-devx P3 on cli#4): a path the CLI will not send and the platform would not keep is refused by name", () => {
+    // Each would be neither sent nor kept from the head, so the new version would lose it: never a silent drop.
+    const cases: Array<[path: string, named: string]> = [
+      [".envs/secrets.txt", ".envs"],
+      ["config/.env.d/key.txt", "config/.env.d"],
+      [".ENV", ".ENV"],
+      [".Env.prod", ".Env.prod"],
+      ["Dist/x.js", "Dist"],
+      ["lib/NODE_MODULES/z.js", "lib/NODE_MODULES"],
+      ["src/.GIT/x", "src/.GIT"],
+      ["src/.Kliezer/x", "src/.Kliezer"], // not at the root: on a case-insensitive disk that is the project file's own folder
+    ];
+    for (const [path, named] of cases) {
+      it(`${path}: refused as ${named}, nothing sent`, async () => {
+        put({ "a.txt": "a", [path]: "s" });
+        await startPush();
+        await expect(push(["app"], testContext(tmp, api!.host).ctx)).rejects.toThrow(`${named} is not pushed`);
+        await expect(push(["app"], testContext(tmp, api!.host).ctx)).rejects.toThrow("add it to .gitignore");
+        expect(pushes()).toEqual([]);
+      });
+    }
+
+    it("the same path listed in .gitignore is left out (the builder's choice), and the push goes on", async () => {
+      put({ "a.txt": "a", ".envs/secrets.txt": "s", "Dist/x.js": "d", ".gitignore": ".envs/\nDist/\n" });
+      await startPush();
+      await push(["app"], testContext(tmp, api!.host).ctx);
+      expect([...sent(pushes()[0]!).keys()]).toEqual([".gitignore", "a.txt"]);
+    });
+
+    it("a template-owned file in another case is skipped as the platform does (it puts the template's copy)", async () => {
+      put({ "a.txt": "a", "SRC/API/client.js": "t", "SRC/API/mine.js": "m" });
+      await startPush();
+      await push(["app"], testContext(tmp, api!.host).ctx);
+      expect([...sent(pushes()[0]!).keys()]).toEqual(["SRC/API/mine.js", "a.txt"]);
+    });
   });
 
   describe("abuse: refused before anything is sent", () => {
@@ -341,7 +372,7 @@ describe("push", () => {
 describe("round trip on the fake server", () => {
   it("pull, edit, add, delete, push sends exactly the changed tree", async () => {
     const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0, 1, 2, 0xff]);
-    const s = state({ "index.html": "<html/>", "src/App.jsx": "v1", "src/old.jsx": "old", "public/logo.png": PNG, "src/api/http-backend.js": "template" }, ["public/logo.png"]);
+    const s = state({ "index.html": "<html/>", "src/App.jsx": "v1", "src/old.jsx": "old", "public/logo.png": PNG, "src/api/http-backend.js": "template", "src/api/extra.js": "mine" }, ["public/logo.png"]);
     let body: Buffer | undefined;
     api = await startProject(s, {
       push: ({ seen }) => ((body = seen.body), { status: 202, json: { operation: "op_1" } }),
@@ -361,7 +392,21 @@ describe("round trip on the fake server", () => {
       "public/logo.png": PNG.toString("latin1"),
       "src/App.jsx": "v2",
       "src/New.jsx": "new",
+      "src/api/extra.js": "mine",
     });
     expect(readFileSync(join(dir, ".kliezer/project.json"), "utf8")).toContain(V2);
+  });
+
+  it.runIf(process.platform !== "win32")("carry-in (avi-devx P3 on cli#4): a pulled 100755 file is pushed 0755 again", async () => {
+    let body: Buffer | undefined;
+    api = await startProject(state({ "run.sh": "#!/bin/sh\n", "a.txt": "a" }, [], ["run.sh"]), {
+      push: ({ seen }) => ((body = seen.body), { status: 202, json: { operation: "op_1" } }),
+      getPush: () => done(),
+    });
+    await pull(["p_1", "app"], testContext(tmp, api.host).ctx);
+    await push(["app"], testContext(tmp, api.host).ctx);
+    const tar = readTarGz(body!);
+    expect(tar.get("run.sh")!.mode).toBe(0o755);
+    expect(tar.get("a.txt")!.mode).toBe(0o644);
   });
 });

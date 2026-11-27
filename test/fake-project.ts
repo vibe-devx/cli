@@ -13,19 +13,22 @@ export interface ProjectState {
   files: Map<string, Buffer>;
   /** Paths the file route answers `415 binary` for. */
   binary: Set<string>;
+  /** Paths whose mode is 100755 (the zip's external attributes say 0755). */
+  executable: Set<string>;
   /** Overrides of the listing (a hostile server's paths). */
   listing?: Array<{ path: string; size: number }>;
   /** Overrides of the zip's entries. */
   zip?: Parameters<typeof makeZip>[0];
 }
 
-export function state(files: Record<string, string | Buffer>, binary: string[] = []): ProjectState {
+export function state(files: Record<string, string | Buffer>, binary: string[] = [], executable: string[] = []): ProjectState {
   return {
     id: "p_1",
     name: "Shop Tool",
     version: V1,
     files: new Map(Object.entries(files).map(([p, d]) => [p, Buffer.from(d)])),
     binary: new Set(binary),
+    executable: new Set(executable),
   };
 }
 
@@ -54,8 +57,8 @@ export async function startProject(s: ProjectState, extra: Record<string, Handle
       if (bad) return bad;
       const root = `${s.id}-${s.version!.slice(0, 7)}`;
       const entries = s.zip ?? [
-        ...[...s.files].map(([path, data]) => ({ path: `${root}/${path}`, data })),
-        { path: `${root}/.env`, data: "VITE_API_URL=https://x\n" },
+        ...[...s.files].map(([path, data]) => ({ path: `${root}/${path}`, data, mode: s.executable.has(path) ? 0o755 : 0o644 })),
+        { path: `${root}/.env`, data: "VITE_API_URL=https://p-1.kliezer.app\n" },
         { path: `${root}/EXPORT.md`, data: "# export\n" },
       ];
       return { zip: makeZip(entries) };

@@ -1,5 +1,6 @@
 // `kliezer push [dir]` (C28-F4-CL-3; hub C28 F4 AC3, F3's contract slice): packs the pulled folder's tree (`tree.ts`:
-// the slice's ignored paths, `src/api/` and `.gitignore` left out, links refused, the limits checked before reading),
+// what the platform keeps from the head and `.gitignore` left out, a path it would lose refused, links refused, the
+// limits checked before reading),
 // sends it as a tar.gz with `base_version` and one `Idempotency-Key` for this push, then polls `GET …/push/:operation`
 // until `done` or `failed`. A dropped connection or `409 in_progress` sends the same request again with the same key, so
 // the platform makes at most one push of it. Only `done` moves `base_version`; every failure prints what to do.
