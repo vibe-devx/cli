@@ -10,8 +10,8 @@ import { readZip, ZipError } from "../archive.js";
 import { assertSameHost, isMe, notTheApi, printable } from "../client.js";
 import { signedIn, type Context } from "../context.js";
 import { readProjectFile, type ProjectFile } from "../project-file.js";
+import { folderName, pullProject } from "../pull-project.js";
 import { TreeError } from "../tree.js";
-import { folderName, pull } from "./pull.js";
 
 const USAGE = "usage: kliezer dev [<project> [dir]]";
 /** The one origin `local_dev` allows (D8). */
@@ -66,7 +66,7 @@ export async function dev(args: string[], ctx: Context): Promise<void> {
     root = resolve(ctx.cwd, args[1] ?? folderName(project.name, project.id));
     pf = mine(root, project.id);
     if (!pf) {
-      await pull([project.id, root], ctx);
+      await pullProject(ctx, client, project, root, { force: false });
       pf = mine(root, project.id);
       if (!pf) throw new TreeError(`${root} has no .kliezer/project.json after the pull`);
     }

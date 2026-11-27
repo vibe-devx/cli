@@ -5,6 +5,7 @@
     "src/commands/login.ts",
     "src/context.ts",
     "src/commands/pull.ts",
+    "src/pull-project.ts",
     "src/commands/push.ts",
     "src/tree.ts",
     "src/archive.ts",

@@ -34,7 +34,8 @@ platform's public API, `/api/v1` (C28 D4, the credential-only mount). It stays `
   and `createSdk(transport)` with one function per `operationId`. The document has no version that moves with it, so the
   pin is the SHA-256 of its canonical JSON, `CONTRACT_SHA256`. Re-pin with `npm run pin -- <path-or-url>` (the platform's
   fixture or a server's `/api/v1/openapi.json`); `node scripts/pin.mjs --check <source>` compares a source with the pin.
-- `pull <project> [dir] [--force]` (CL-3, F4 AC2): the listing's version (the newest), text files from the file route at
+- `pull <project> [dir] [--force]` (CL-3, F4 AC2; the work is `src/pull-project.ts` `pullProject`, shared with `dev`
+  since CL-4: a command imports no other command): the listing's version (the newest), text files from the file route at
   that version, and a file the route answers `415 binary`, one over its 1 MB or one whose text is not its listed size from
   the code zip (`src/archive.ts` `readZip`: the builder's export, under one root folder; a link entry, a bad CRC or size is
   refused). The zip is read on every pull for the modes: a file whose zip entry is a Unix regular file with an executable
@@ -78,6 +79,7 @@ platform's public API, `/api/v1` (C28 D4, the credential-only mount). It stays `
 - `test/credentials.test.ts` (modes, symlinks, an unwritable config directory), `test/client.test.ts` (the host, redirects,
   `Retry-After`, refusals, HTML answers, masking) and `test/pin.test.ts` (the hash, no hand edits to `src/sdk.ts`, a changed
   document fails until re-pinned).
+- `test/structure.test.ts`: no file in `src/commands/` imports another command.
 - `test/dev.test.ts` runs `dev` with the programs faked (`ctx.spawn`, `ask`, `onInterrupt`): the Admin and Editor paths,
   the environment npm and Vite get, the pull, Ctrl-C.
 - `test/pull.test.ts` and `test/push.test.ts` run the commands with a test context (`testContext`) against
@@ -89,5 +91,6 @@ platform's public API, `/api/v1` (C28 D4, the credential-only mount). It stays `
 - `.github/workflows/ci.yml`: one job `ci` (typecheck, test on Node 22, then the built bin on Node 20) on PRs, main pushes,
   a nightly and manual runs; no label events.
 - `.github/workflows/risk-review.yml` calls the hub's reusable gate (secret `HUB_READ_TOKEN`); a PR changing a path in
-  `.github/risk-paths.json` (the key's files, and since CL-3 pull, push, `tree.ts`, `archive.ts` and `project-file.ts`) stays red until the lead adds `lead-reviewed` for its head. Required checks on `main`: `ci` and
+  `.github/risk-paths.json` (the key's files, and since CL-3 pull, push, `tree.ts`, `archive.ts` and `project-file.ts`; since CL-4
+  `pull-project.ts`) stays red until the lead adds `lead-reviewed` for its head. Required checks on `main`: `ci` and
   `risk-review / risk-review` (branch protection is the PO's setting).
