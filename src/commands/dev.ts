@@ -56,6 +56,8 @@ export async function dev(args: string[], ctx: Context): Promise<void> {
   let root: string;
   let pf: ProjectFile | null;
   let project: Awaited<ReturnType<typeof sdk.getProject>> | undefined;
+  // The pull's code zip, of the version it wrote: the .env below comes from it, not a second download.
+  let zip: Uint8Array | undefined;
   if (args.length === 0) {
     root = ctx.cwd;
     pf = readProjectFile(root);
@@ -66,7 +68,7 @@ export async function dev(args: string[], ctx: Context): Promise<void> {
     root = resolve(ctx.cwd, args[1] ?? folderName(project.name, project.id));
     pf = mine(root, project.id);
     if (!pf) {
-      await pullProject(ctx, client, project, root, { force: false });
+      ({ zip } = await pullProject(ctx, client, project, root, { force: false }));
       pf = mine(root, project.id);
       if (!pf) throw new TreeError(`${root} has no .kliezer/project.json after the pull`);
     }
@@ -99,7 +101,7 @@ export async function dev(args: string[], ctx: Context): Promise<void> {
   }
 
   // The runtime URL, as the export writes it.
-  const zip = await sdk.downloadCode({ id, version: pf.base_version });
+  zip ??= await sdk.downloadCode({ id, version: pf.base_version });
   let env: string | undefined;
   try {
     const [entry] = readZip(zip, (p) => /^[^/]+\/\.env$/.test(p), 64 * 1024);

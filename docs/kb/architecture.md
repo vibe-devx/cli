@@ -65,7 +65,7 @@ platform's public API, `/api/v1` (C28 D4, the credential-only mount). It is publ
   asked (`ask`) whether to allow local development (`PUT …/local-dev {on: true}`: the runtime then takes
   `http://localhost:5173`); a key below Admin is told what to ask an Admin. The document has no read of the setting, so an
   Admin is asked on every run. The runtime URL is `VITE_API_URL` in the code zip's root `.env` at `base_version` (the
-  builder's `envFile`; `https`, or `http` on loopback, no credentials). Then `npm install` and `npm exec --no -- vite
+  builder's `envFile`; `https`, or `http` on loopback, no credentials). A first run that pulled reuses the pull's zip (`pullProject` returns it), so the zip is downloaded once (CL-5). Then `npm install` and `npm exec --no -- vite
   --port 5173 --strictPort` in the folder, with the user's environment minus every `KLIEZER_*` variable (the key) plus
   `VITE_API_URL` and `npm_config_legacy_peer_deps=true` (the export's `.npmrc`). Ctrl-C (`onInterrupt`) sends SIGINT to
   the running program and `dev` returns.

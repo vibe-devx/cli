@@ -167,6 +167,22 @@ describe("dev", () => {
     expect(t.spawned[0]!.cwd).toBe(dir);
   });
 
+  it("Grok P3 on cli#5: the first dev <project> downloads the code zip once (the pull's zip gives the .env)", async () => {
+    await startDev("editor");
+    const t = devContext();
+    await dev(["p_1"], t.ctx);
+    expect(api!.seen.filter((s) => s.url.includes("/code.zip")).length).toBe(1);
+    expect(t.spawned[0]!.env.VITE_API_URL).toBeDefined();
+  });
+
+  it("over its own folder dev downloads the code zip once, for the .env", async () => {
+    await startDev("editor");
+    pulled(join(tmp, "app"));
+    const t = devContext();
+    await dev(["p_1", "app"], t.ctx);
+    expect(api!.seen.filter((s) => s.url.includes("/code.zip")).length).toBe(1);
+  });
+
   it("does not pull again over this project's own folder (local edits stay)", async () => {
     await startDev("editor");
     const dir = join(tmp, "mine");
