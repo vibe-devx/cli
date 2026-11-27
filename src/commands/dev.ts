@@ -122,6 +122,9 @@ export async function dev(args: string[], ctx: Context): Promise<void> {
     });
     try {
       const code = await child.exited;
+      // The terminal's Ctrl-C reaches the program too, and it may end before the handler above runs: a signal or 130
+      // (128 + SIGINT, npm's) is a stop as well.
+      if (code === null || code === 130) stopped = true;
       if (!stopped && code !== 0) throw new Error(`${what} stopped with ${code === null ? "a signal" : `exit code ${code}`}`);
       return { code, stopped };
     } finally {

@@ -33,7 +33,7 @@ interface Spawned {
 }
 
 /** A context whose programs are faked: npm install exits `installCode`, Vite runs until killed (or `viteCode`). */
-function devContext(opts: { answer?: string; installCode?: number; viteCode?: number } = {}) {
+function devContext(opts: { answer?: string; installCode?: number; viteCode?: number | null } = {}) {
   const t = testContext(tmp, api!.host);
   const spawned: Spawned[] = [];
   const asked: string[] = [];
@@ -48,7 +48,7 @@ function devContext(opts: { answer?: string; installCode?: number; viteCode?: nu
     spawned.push(s);
     const isVite = args.includes("vite");
     if (!isVite) setImmediate(() => exit(opts.installCode ?? 0));
-    else if (opts.viteCode !== undefined) setImmediate(() => exit(opts.viteCode!));
+    else if (opts.viteCode !== undefined) setImmediate(() => exit(opts.viteCode ?? null));
     else setImmediate(() => interrupt?.()); // the builder presses Ctrl-C once Vite runs
     return { exited, kill: (sig) => (s.killed.push(sig), exit(null)) };
   };
@@ -133,6 +133,25 @@ describe("dev", () => {
     await dev([], t.ctx);
     expect(t.spawned[1]!.killed).toEqual(["SIGINT"]);
     expect(t.out.join("")).toMatch(/Stopped\.\n$/);
+  });
+
+  for (const code of [null, 130]) {
+    it(`Grok P2: Vite ending on the terminal's Ctrl-C (${code === null ? "a signal" : "exit 130"}) before dev's handler runs is a stop, not an error`, async () => {
+      await startDev("editor");
+      pulled(join(tmp, "app"));
+      const t = devContext({ viteCode: code });
+      t.ctx.cwd = join(tmp, "app");
+      await dev([], t.ctx);
+      expect(t.out.join("")).toMatch(/Stopped\.\n$/);
+    });
+  }
+
+  it("Vite failing with another exit code is an error", async () => {
+    await startDev("editor");
+    pulled(join(tmp, "app"));
+    const t = devContext({ viteCode: 1 });
+    t.ctx.cwd = join(tmp, "app");
+    await expect(dev([], t.ctx)).rejects.toThrow("Vite stopped with exit code 1");
   });
 
   it("pulls the project first when the folder is not its pull, then runs there", async () => {

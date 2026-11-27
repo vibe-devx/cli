@@ -54,7 +54,11 @@ function spawn(command: string, args: readonly string[], opts: { cwd: string; en
       child.once("error", reject);
       child.once("exit", (code) => resolve(code));
     }),
-    kill: (signal) => void child.kill(signal),
+    // On Windows `kill` would end only the shell around npm, leaving Vite on its port: end the whole tree there.
+    kill: (signal) =>
+      void (process.platform === "win32" && child.pid !== undefined
+        ? spawnChild("taskkill", ["/pid", String(child.pid), "/T", "/F"], { stdio: "ignore" }).once("error", () => child.kill(signal))
+        : child.kill(signal)),
   };
 }
 
