@@ -1,7 +1,7 @@
 ---
 summary: CLI layout — the @kliezer/cli package and its kliezer bin (src/index.ts, built to dist/), the commands, the client, the stored key, the SDK pinned from the platform's OpenAPI document, and the tests and CI (ci, risk-review) that hold it
 covers: [package.json, package-lock.json, tsconfig.json, tsconfig.build.json, src/, test/, contracts/, scripts/, .github/workflows/ci.yml, .github/workflows/risk-review.yml, .github/risk-paths.json, .cursor/BUGBOT.md]
-updated: 2026-11-26
+updated: 2026-11-27
 ---
 # CLI architecture
 
@@ -13,8 +13,8 @@ platform's public API, `/api/v1` (C28 D4, the credential-only mount). It stays `
 
 - `src/index.ts` is the `kliezer` bin (`package.json` `bin`, built by `tsc -p tsconfig.build.json` to `dist/index.js`, with
   a `#!/usr/bin/env node` line). With no argument, `--version` or `-v` it prints the package version; `--help` the usage;
-  otherwise it runs a command from `src/commands/<command>.ts` (`login`, `logout`, `whoami`, `projects`; `pull`, `push` and
-  `dev` follow in CL-3 and CL-4). An error prints one line, `--debug` adds the stack; both pass through `maskKeys`.
+  otherwise it runs a command from `src/commands/<command>.ts` (`login`, `logout`, `whoami`, `projects`, `pull`, `push`;
+  `dev` follows in CL-4). An error prints one line, `--debug` adds the stack; both pass through `maskKeys`.
 - `src/context.ts` is what a command runs with (env, output, config directory, `fetch`, the secret prompt), so tests pass
   fakes; `signedIn` resolves the key and builds the client.
 - `src/credentials.ts`, the stored key: `~/.config/kliezer/credentials.json`, `{ host, key }`. `KLIEZER_API_KEY` (with
@@ -34,6 +34,26 @@ platform's public API, `/api/v1` (C28 D4, the credential-only mount). It stays `
   and `createSdk(transport)` with one function per `operationId`. The document has no version that moves with it, so the
   pin is the SHA-256 of its canonical JSON, `CONTRACT_SHA256`. Re-pin with `npm run pin -- <path-or-url>` (the platform's
   fixture or a server's `/api/v1/openapi.json`); `node scripts/pin.mjs --check <source>` compares a source with the pin.
+- `pull <project> [dir] [--force]` (CL-3, F4 AC2): the listing's version (the newest), text files from the file route at
+  that version, and a file the route answers `415 binary`, one over its 1 MB or one whose text is not its listed size from
+  the code zip (`src/archive.ts` `readZip`: the builder's export, under one root folder; a link entry, a bad CRC or size is
+  refused). Every path is checked first (`src/tree.ts` `badPath`: relative, no `..`, backslash, NUL, `.kliezer/` or `.git/` in any case,
+  no name twice in any case), everything is read before anything is written, every folder on the way is `lstat`-checked and
+  the file opened `O_NOFOLLOW` (`writeInside`), so a link in the destination is refused, never followed. A destination that is a link is refused; a folder that is not
+  empty and not this project's (its `project_id` and host) is refused without `--force`; files the version lacks are left as they are. Then
+  `src/project-file.ts` writes `.kliezer/project.json` (`project_id`, `base_version`, `host`; not through a link).
+- `push [dir]` (CL-3, F4 AC3, hub F3's slice): refused without `.kliezer/project.json`, and on a host that is not the key's
+  (`assertSameHost`). `walkTree` leaves out the builder's `pushIgnored` paths (`dist/` at the root; `.git`,
+  `node_modules`, `.kliezer` and `.env*`, files or folders, anywhere; in any case), the template-owned `src/api/` and the root `.gitignore`'s rules
+  (nested `.gitignore` files are not read); a link or another non-regular file is refused with its path; the limits of
+  D7 (1 MB a file, 2,000 files, 100 MB) are checked on `lstat` sizes before reading, 20 MB on the packed body before
+  sending. The body is a tar.gz (`tarGz`: regular files, 0644 or 0755, pax `path` for names over 100 bytes) sent as
+  `application/gzip` with `?base=` and one `Idempotency-Key` per push; a dropped connection (also one cut after the
+  answer's headers: the client reports any cut body, a refusal's too, as `network`) or `409 in_progress` sends the same bytes and key again (4 tries). Then `GET …/push/:operation` every 2 s, at most 30 minutes; only `done` moves
+  `base_version`. `explained` words the push's codes (`stale_base`: pull; `checks_failed`: each check's output;
+  `schema_change_needs_agent`: the changes and the editor link; `activation_failed {step}`, `busy`, …); other codes go to
+  `describeError`. The SDK takes the push's body as `Uint8Array` (`pin.mjs`: a non-JSON request body is bytes with its
+  media type, `SdkRequest.contentType`).
 - Node 20 or later at run time (`engines`); development and the tests use Node 22 (Vitest 5).
 
 ## Tests and CI
@@ -43,10 +63,14 @@ platform's public API, `/api/v1` (C28 D4, the credential-only mount). It stays `
 - `test/credentials.test.ts` (modes, symlinks, an unwritable config directory), `test/client.test.ts` (the host, redirects,
   `Retry-After`, refusals, HTML answers, masking) and `test/pin.test.ts` (the hash, no hand edits to `src/sdk.ts`, a changed
   document fails until re-pinned).
+- `test/pull.test.ts` and `test/push.test.ts` run the commands with a test context (`testContext`) against
+  `test/fake-project.ts`, one project on the fake (files, `415 binary`, the code zip, the push routes); `readTarGz` reads
+  the sent body independently of `src/archive.ts`. They cover the abuse cases on paths, links and sizes, the answers, the
+  network dropping mid-push and a pull, edit, push round trip.
 - `test/commands.test.ts` runs the built bin with a temp `HOME` against `test/fake-api.ts`, a local server that answers
   only the pinned document's routes and refuses a test answer that does not fit the route's schema.
 - `.github/workflows/ci.yml`: one job `ci` (typecheck, test on Node 22, then the built bin on Node 20) on PRs, main pushes,
   a nightly and manual runs; no label events.
 - `.github/workflows/risk-review.yml` calls the hub's reusable gate (secret `HUB_READ_TOKEN`); a PR changing a path in
-  `.github/risk-paths.json` stays red until the lead adds `lead-reviewed` for its head. Required checks on `main`: `ci` and
+  `.github/risk-paths.json` (the key's files, and since CL-3 pull, push, `tree.ts`, `archive.ts` and `project-file.ts`) stays red until the lead adds `lead-reviewed` for its head. Required checks on `main`: `ci` and
   `risk-review / risk-review` (branch protection is the PO's setting).

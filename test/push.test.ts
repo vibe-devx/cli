@@ -1,0 +1,367 @@
+// `kliezer push` (C28-F4-CL-3; hub C28 F4 AC3, F3's contract slice, the push abuse cases) against the fake API: the tar.gz
+// it sends (read back independently, `readTarGz`), the ignore rules, links and limits refused before anything is sent,
+// one Idempotency-Key per push across retries, the polled answers, and `base_version` moving only on `done`.
+import { randomBytes } from "node:crypto";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { describeError } from "../src/client.js";
+import { pull } from "../src/commands/pull.js";
+import { POLL_LIMIT_MS, push } from "../src/commands/push.js";
+import { readProjectFile, writeProjectFile } from "../src/project-file.js";
+import { readTarGz, testContext, type Answer, type FakeApi, type Handler, type Seen } from "./fake-api.js";
+import { startProject, state, V1, V2 } from "./fake-project.js";
+
+let tmp: string;
+let dir: string;
+let api: FakeApi | undefined;
+
+beforeEach(() => {
+  tmp = mkdtempSync(join(tmpdir(), "kliezer-push-"));
+  dir = join(tmp, "app");
+  mkdirSync(dir);
+});
+afterEach(async () => {
+  await api?.close();
+  api = undefined;
+  rmSync(tmp, { recursive: true, force: true });
+});
+
+function put(files: Record<string, string | Buffer>) {
+  for (const [p, d] of Object.entries(files)) {
+    mkdirSync(join(dir, p, ".."), { recursive: true });
+    writeFileSync(join(dir, p), d);
+  }
+}
+
+const done = (over: Record<string, unknown> = {}): Answer => ({
+  json: { state: "done", version: V2, files_changed: 1, preview_url: "https://p-1.preview.kliezer.app/", frozen_changed: [], error: null, ...over },
+});
+const failed = (error: Record<string, unknown>): Answer => ({
+  json: { state: "failed", version: null, files_changed: null, preview_url: null, frozen_changed: [], error },
+});
+const running: Answer = { json: { state: "running", version: null, files_changed: null, preview_url: null, frozen_changed: [], error: null } };
+
+/** The fake with push handlers: the POST answers `post` in turn (then 202), the GET answers `polls` in turn. */
+async function startPush(opts: { post?: Answer[]; polls?: Answer[] } = {}) {
+  const posts = [...(opts.post ?? [])];
+  const polls = [...(opts.polls ?? [running, done()])];
+  const handlers: Record<string, Handler> = {
+    push: () => posts.shift() ?? { status: 202, json: { operation: "op_1" } },
+    getPush: ({ params }) => (params.operation === "op_1" ? (polls.length > 1 ? polls.shift()! : polls[0]!) : { status: 404, json: { message: "no op" } }),
+  };
+  api = await startProject(state({}), handlers);
+  writeProjectFile(dir, { project_id: "p_1", base_version: V1, host: api.host });
+  return api;
+}
+
+const pushes = () => api!.seen.filter((s) => s.method === "POST");
+const sent = (s: Seen) => readTarGz(s.body);
+const base = () => readProjectFile(dir)!.base_version;
+
+describe("push", () => {
+  it("AC3: sends the tree as application/gzip with base, polls to done, prints the version, preview and frozen paths, and moves base_version", async () => {
+    put({ "index.html": "<html/>", "src/App.jsx": "export default 2;\n", "scripts/run.sh": "#!/bin/sh\n" });
+    await startPush({ polls: [running, running, done({ frozen_changed: ["src/theme.css"] })] });
+    const t = testContext(tmp, api!.host);
+    await push(["app"], t.ctx);
+
+    const [post] = pushes();
+    expect(post!.url).toBe(`/api/v1/projects/p_1/push?base=${V1}`);
+    expect(post!.headers["content-type"]).toBe("application/gzip");
+    expect(post!.headers["idempotency-key"]).toMatch(/^[0-9a-f-]{36}$/);
+    const tar = sent(post!);
+    expect([...tar.keys()]).toEqual(["index.html", "scripts/run.sh", "src/App.jsx"]);
+    expect(tar.get("src/App.jsx")!.data.toString()).toBe("export default 2;\n");
+    expect(tar.get("index.html")!.type).toBe("0");
+
+    expect(api!.seen.filter((s) => s.method === "GET").map((s) => s.url)).toEqual(Array(3).fill("/api/v1/projects/p_1/push/op_1"));
+    expect(t.sleeps).toEqual([2000, 2000]);
+    const out = t.out.join("");
+    expect(out).toContain(`Pushed version ${V2.slice(0, 7)} (1 files changed)`);
+    expect(out).toContain("Preview: https://p-1.preview.kliezer.app/");
+    expect(out).toContain("Changed files the agent keeps frozen:\n  src/theme.css");
+    expect(base()).toBe(V2);
+  });
+
+  it("keeps the executable bit and writes a pax path for a name over 100 bytes", async () => {
+    const long = `src/${"d".repeat(90)}/${"f".repeat(40)}.jsx`;
+    put({ [long]: "x", "run.sh": "#!/bin/sh\n" });
+    const { chmodSync } = await import("node:fs");
+    chmodSync(join(dir, "run.sh"), 0o755);
+    await startPush();
+    await push(["app"], testContext(tmp, api!.host).ctx);
+    const tar = sent(pushes()[0]!);
+    expect(tar.get(long)!.data.toString()).toBe("x");
+    expect(tar.get("run.sh")!.mode).toBe(0o755);
+    expect(tar.get(long)!.mode).toBe(0o644);
+  });
+
+  it("leaves out the slice's ignored paths, src/api/ and the root .gitignore's", async () => {
+    put({
+      "src/App.jsx": "a",
+      "node_modules/x/index.js": "x",
+      "src/node_modules/y.js": "y",
+      ".git/config": "c",
+      "dist/index.js": "d",
+      "src/dist/keep.js": "kept: only the root dist/ is the build",
+      ".env": "SECRET=1",
+      ".env.local": "SECRET=2",
+      "config/.env.production": "SECRET=3",
+      ".envs/secrets.txt": "SECRET=4",
+      "config/.env.d/key.txt": "SECRET=5",
+      "src/api/http-backend.js": "evil",
+      "debug.log": "l",
+      "src/keep.log": "kept by !",
+      "tmp/scratch.txt": "t",
+      "src/tmp/kept.txt": "anchored /tmp/ only at the root",
+      "build/out.txt": "b",
+      ".gitignore": "# comment\n*.log\n!src/keep.log\n/tmp/\nbuild/\n",
+    });
+    await startPush();
+    await push(["app"], testContext(tmp, api!.host).ctx);
+    expect([...sent(pushes()[0]!).keys()].sort()).toEqual([".gitignore", "src/App.jsx", "src/dist/keep.js", "src/keep.log", "src/tmp/kept.txt"]);
+  });
+
+  it("round 1: the ignored names match in any case (a case-insensitive disk)", async () => {
+    put({ "src/App.jsx": "a", ".Env.prod": "SECRET=6", "lib/NODE_MODULES/z.js": "z", "Dist/x.js": "d", "SRC/API/x.js": "t" });
+    await startPush();
+    await push(["app"], testContext(tmp, api!.host).ctx);
+    expect([...sent(pushes()[0]!).keys()]).toEqual(["src/App.jsx"]);
+  });
+
+  describe("abuse: refused before anything is sent", () => {
+    it("a link to a file outside the project", async () => {
+      put({ "a.txt": "a" });
+      symlinkSync("/etc/passwd", join(dir, "passwd"));
+      await startPush();
+      await expect(push(["app"], testContext(tmp, api!.host).ctx)).rejects.toThrow("passwd is a link: links are not pushed");
+      expect(pushes()).toEqual([]);
+    });
+
+    it("a folder that is a link", async () => {
+      mkdirSync(join(tmp, "elsewhere"));
+      writeFileSync(join(tmp, "elsewhere/secret.txt"), "s");
+      mkdirSync(join(dir, "src"));
+      symlinkSync(join(tmp, "elsewhere"), join(dir, "src/lib"));
+      await startPush();
+      await expect(push(["app"], testContext(tmp, api!.host).ctx)).rejects.toThrow("src/lib is a link");
+      expect(pushes()).toEqual([]);
+    });
+
+    it("a link inside an ignored folder (node_modules/.bin) is fine", async () => {
+      put({ "a.txt": "a", "node_modules/x/cli.js": "x" });
+      mkdirSync(join(dir, "node_modules/.bin"));
+      symlinkSync("../x/cli.js", join(dir, "node_modules/.bin/x"));
+      await startPush();
+      await push(["app"], testContext(tmp, api!.host).ctx);
+      expect([...sent(pushes()[0]!).keys()]).toEqual(["a.txt"]);
+    });
+
+    it("a folder that is not a pulled project (the home folder) is refused with nothing read or sent", async () => {
+      await startPush();
+      const home = join(tmp, "home");
+      mkdirSync(home);
+      writeFileSync(join(home, "huge.bin"), randomBytes(2 * 1024 * 1024));
+      await expect(push(["home"], testContext(tmp, api!.host).ctx)).rejects.toThrow("is not a pulled project (no .kliezer/project.json): run kliezer pull <project> first");
+      expect(api!.seen).toEqual([]);
+    });
+
+    it("a file over 1 MB", async () => {
+      put({ "big.bin": randomBytes(1024 * 1024 + 1) });
+      await startPush();
+      await expect(push(["app"], testContext(tmp, api!.host).ctx)).rejects.toThrow("big.bin is 1048577 bytes, over the 1048576");
+      expect(api!.seen).toEqual([]);
+    });
+
+    it("more than 2,000 files", async () => {
+      mkdirSync(join(dir, "many"));
+      for (let i = 0; i <= 2000; i++) writeFileSync(join(dir, "many", `${i}.txt`), "");
+      await startPush();
+      await expect(push(["app"], testContext(tmp, api!.host).ctx)).rejects.toThrow("more than 2000 files");
+      expect(api!.seen).toEqual([]);
+    });
+
+    it("Codex P3: an unpacked tree over 100 MB (each file within 1 MB, under 2,000 files)", async () => {
+      mkdirSync(join(dir, "media"));
+      const mb = Buffer.alloc(1024 * 1024);
+      for (let i = 0; i < 101; i++) writeFileSync(join(dir, "media", `${i}.bin`), mb);
+      await startPush();
+      await expect(push(["app"], testContext(tmp, api!.host).ctx)).rejects.toThrow("the tree is over 104857600 bytes to push");
+      expect(api!.seen).toEqual([]);
+    });
+
+    it("a packed tree over 20 MB", async () => {
+      mkdirSync(join(dir, "media"));
+      for (let i = 0; i < 21; i++) writeFileSync(join(dir, "media", `${i}.bin`), randomBytes(1024 * 1024 - 1024));
+      await startPush();
+      await expect(push(["app"], testContext(tmp, api!.host).ctx)).rejects.toThrow(/over the 20971520 a push may send; nothing was sent/);
+      expect(api!.seen).toEqual([]);
+    });
+
+    it("a project file naming another API host: the key is not sent there", async () => {
+      put({ "a.txt": "a" });
+      await startPush();
+      writeProjectFile(dir, { project_id: "p_1", base_version: V1, host: "https://evil.example" });
+      await expect(push(["app"], testContext(tmp, api!.host).ctx)).rejects.toThrow("the key is not sent there");
+      expect(api!.seen).toEqual([]);
+    });
+
+    it("a .kliezer/project.json that is a link", async () => {
+      put({ "a.txt": "a", "elsewhere.json": "{}" });
+      await startPush();
+      unlinkSync(join(dir, ".kliezer/project.json"));
+      symlinkSync(join(dir, "elsewhere.json"), join(dir, ".kliezer/project.json"));
+      await expect(push(["app"], testContext(tmp, api!.host).ctx)).rejects.toThrow("is a link");
+    });
+  });
+
+  describe("the answers", () => {
+    it("stale_base: says to pull, stops, base_version unchanged", async () => {
+      put({ "a.txt": "a" });
+      await startPush({ polls: [failed({ code: "stale_base", message: "The project has a newer version.", head: V2 })] });
+      await expect(push(["app"], testContext(tmp, api!.host).ctx)).rejects.toThrow(`newer version (${V2.slice(0, 7)}) than this folder: run kliezer pull p_1`);
+      expect(base()).toBe(V1);
+    });
+
+    it("checks_failed: prints each check and the failed one's output", async () => {
+      put({ "a.txt": "a" });
+      await startPush({
+        polls: [failed({ code: "checks_failed", message: "Checks failed.", checks: [{ name: "schema", ok: true, output: "" }, { name: "build", ok: false, output: "src/App.jsx:3 Unexpected token\n\u001b[31mred\u001b[0m" }] })],
+      });
+      const err = await push(["app"], testContext(tmp, api!.host).ctx).catch((e: Error) => e);
+      expect((err as Error).message).toBe("Checks failed. (checks_failed). No version was made:\n  ok     schema\n  FAILED build\n      src/App.jsx:3 Unexpected token\n      [31mred[0m");
+      expect(base()).toBe(V1);
+    });
+
+    it("schema_change_needs_agent: names the changes and the editor link", async () => {
+      put({ "a.txt": "a" });
+      await startPush({
+        polls: [failed({ code: "schema_change_needs_agent", message: "This push changes data.", changes: [{ entity: "Order", field: "total", kind: "retyped" }, { entity: "Coupon", field: null, kind: "removed" }] })],
+      });
+      const err = (await push(["app"], testContext(tmp, api!.host).ctx).catch((e: Error) => e)) as Error;
+      expect(err.message).toContain("  Order.total: retyped\n  Coupon: removed\n");
+      expect(err.message).toContain(`Ask the agent for this change in the editor: ${api!.host}/projects/p_1`);
+    });
+
+    it("activation_failed names the step; another failed code prints its message", async () => {
+      put({ "a.txt": "a" });
+      await startPush({ polls: [failed({ code: "activation_failed", step: "schemas", message: "The pushed build could not go live." })] });
+      await expect(push(["app"], testContext(tmp, api!.host).ctx)).rejects.toThrow("at the step schemas");
+      await api!.close();
+      await startPush({ polls: [failed({ code: "something_new", message: "Odd." })] });
+      await expect(push(["app"], testContext(tmp, api!.host).ctx)).rejects.toThrow("Odd. (something_new)");
+      expect(base()).toBe(V1);
+    });
+
+    it("409 in_progress: waits Retry-After and sends again with the same Idempotency-Key", async () => {
+      put({ "a.txt": "a" });
+      await startPush({ post: [{ status: 409, json: { code: "in_progress", message: "Still running." }, headers: { "retry-after": "3" } }] });
+      const t = testContext(tmp, api!.host);
+      await push(["app"], t.ctx);
+      const [a, b] = pushes();
+      expect(b).toBeDefined();
+      expect(a!.headers["idempotency-key"]).toBe(b!.headers["idempotency-key"]);
+      expect(a!.body.equals(b!.body)).toBe(true);
+      expect(t.sleeps[0]).toBe(3000);
+      expect(base()).toBe(V2);
+    });
+
+    it("422 idempotency_mismatch: nothing pushed, says to run push again", async () => {
+      put({ "a.txt": "a" });
+      await startPush({ post: [{ status: 422, json: { code: "idempotency_mismatch", message: "Another request used this key." } }] });
+      await expect(push(["app"], testContext(tmp, api!.host).ctx)).rejects.toThrow("Nothing was pushed; run kliezer push again");
+      expect(base()).toBe(V1);
+    });
+
+    it("409 busy at once", async () => {
+      put({ "a.txt": "a" });
+      await startPush({ post: [{ status: 409, json: { code: "busy", message: "The project is busy." } }] });
+      await expect(push(["app"], testContext(tmp, api!.host).ctx)).rejects.toThrow("holds the project: wait for it");
+    });
+
+    it("a refusal that is not the push's own keeps the client's hint (403 forbidden_role)", async () => {
+      put({ "a.txt": "a" });
+      await startPush({ post: [{ status: 403, json: { code: "forbidden_role", message: "Not allowed.", least: "editor" } }] });
+      const err = await push(["app"], testContext(tmp, api!.host).ctx).catch((e: unknown) => e);
+      expect(describeError(err)).toContain("This needs the editor role or higher.");
+    });
+
+    it("stops waiting after the poll limit (a faked clock), base_version unchanged", async () => {
+      put({ "a.txt": "a" });
+      await startPush({ polls: [running] });
+      let now = 0;
+      const t = testContext(tmp, api!.host, { now: () => now });
+      t.ctx.sleep = async (ms) => void (now += ms);
+      await expect(push(["app"], t.ctx)).rejects.toThrow("the push still runs after 30 minutes");
+      expect(now).toBeGreaterThanOrEqual(POLL_LIMIT_MS - 2000);
+      expect(base()).toBe(V1);
+    });
+  });
+
+  describe("Fails safely: the network drops mid-push", () => {
+    it("Codex P2: the 202's body cut after its headers is sent again with the same key", async () => {
+      put({ "a.txt": "a" });
+      await startPush({ post: [{ cut: true }] });
+      await push(["app"], testContext(tmp, api!.host).ctx);
+      const [a, b] = pushes();
+      expect(b).toBeDefined();
+      expect(a!.headers["idempotency-key"]).toBe(b!.headers["idempotency-key"]);
+      expect(base()).toBe(V2);
+    });
+
+    it("a dropped answer is sent again with the same key; the platform's replay finishes it", async () => {
+      put({ "a.txt": "a" });
+      await startPush({ post: [{ drop: true }] });
+      const t = testContext(tmp, api!.host);
+      await push(["app"], t.ctx);
+      const [a, b] = pushes();
+      expect(a!.headers["idempotency-key"]).toBe(b!.headers["idempotency-key"]);
+      expect(base()).toBe(V2);
+    });
+
+    it("every try dropped: base_version unchanged; the next push gets stale_base (it had landed) and says to pull", async () => {
+      put({ "a.txt": "a" });
+      await startPush({ post: [{ drop: true }, { drop: true }, { drop: true }, { drop: true }] });
+      const first = await push(["app"], testContext(tmp, api!.host).ctx).catch((e: Error) => e);
+      expect((first as Error).message).toContain(".kliezer/project.json is unchanged: push again");
+      expect(pushes()).toHaveLength(4);
+      expect(new Set(pushes().map((s) => s.headers["idempotency-key"])).size).toBe(1);
+      expect(base()).toBe(V1);
+
+      await api!.close();
+      await startPush({ polls: [failed({ code: "stale_base", message: "The project has a newer version.", head: V2 })] });
+      await expect(push(["app"], testContext(tmp, api!.host).ctx)).rejects.toThrow("run kliezer pull p_1");
+      expect(base()).toBe(V1);
+    });
+  });
+});
+
+describe("round trip on the fake server", () => {
+  it("pull, edit, add, delete, push sends exactly the changed tree", async () => {
+    const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0, 1, 2, 0xff]);
+    const s = state({ "index.html": "<html/>", "src/App.jsx": "v1", "src/old.jsx": "old", "public/logo.png": PNG, "src/api/http-backend.js": "template" }, ["public/logo.png"]);
+    let body: Buffer | undefined;
+    api = await startProject(s, {
+      push: ({ seen }) => ((body = seen.body), { status: 202, json: { operation: "op_1" } }),
+      getPush: () => done(),
+    });
+    await pull(["p_1", "app"], testContext(tmp, api.host).ctx);
+    writeFileSync(join(dir, "src/App.jsx"), "v2");
+    writeFileSync(join(dir, "src/New.jsx"), "new");
+    unlinkSync(join(dir, "src/old.jsx"));
+    mkdirSync(join(dir, "node_modules"));
+    writeFileSync(join(dir, "node_modules/dep.js"), "dep");
+
+    await push(["app"], testContext(tmp, api.host).ctx);
+    const tar = readTarGz(body!);
+    expect(Object.fromEntries([...tar].map(([p, f]) => [p, f.data.toString("latin1")]))).toEqual({
+      "index.html": "<html/>",
+      "public/logo.png": PNG.toString("latin1"),
+      "src/App.jsx": "v2",
+      "src/New.jsx": "new",
+    });
+    expect(readFileSync(join(dir, ".kliezer/project.json"), "utf8")).toContain(V2);
+  });
+});

@@ -21,6 +21,8 @@ export class ApiError extends Error {
     message: string,
     readonly host: string,
     readonly fields: Record<string, unknown> = {},
+    /** The answer's `Retry-After`, in seconds (a 409 `in_progress`, a 429), or null. */
+    readonly retryAfter: number | null = null,
   ) {
     super(mask(message));
   }
@@ -58,7 +60,7 @@ export function assertSameHost(storedHost: string, wantedHost: string): void {
   const stored = normalizeHost(storedHost);
   const wanted = normalizeHost(wantedHost);
   if (stored !== wanted) {
-    throw new HostError(`this project is on ${wanted} but your key is for ${stored}; the key is not sent there (kliezer login --host ${wanted})`);
+    throw new HostError(`this project is on ${wanted} but your key is for ${stored}; the key is not sent there. Check this folder's .kliezer/project.json, or pull the project again from ${stored}`);
   }
 }
 
@@ -88,8 +90,10 @@ export function createClient(opts: ClientOptions): Client {
     for (const [k, v] of Object.entries(req.query ?? {})) if (v !== undefined) url.searchParams.set(k, v);
     const headers: Record<string, string> = { authorization: `Bearer ${key}`, accept: accepts(req.accept), "user-agent": "kliezer-cli" };
     for (const [k, v] of Object.entries(req.headers ?? {})) if (v !== undefined) headers[k.toLowerCase()] = v;
-    const body = req.body === undefined ? undefined : JSON.stringify(req.body);
-    if (body !== undefined) headers["content-type"] = "application/json";
+    const raw = req.contentType !== undefined;
+    if (raw && !(req.body instanceof Uint8Array)) throw new Error(`a ${req.contentType} body must be bytes`);
+    const body = req.body === undefined ? undefined : raw ? new Uint8Array(req.body as Uint8Array) : JSON.stringify(req.body);
+    if (body !== undefined) headers["content-type"] = raw ? req.contentType! : "application/json";
 
     for (let attempt = 0; ; attempt++) {
       let res: Response;
@@ -159,20 +163,31 @@ async function readOk(res: Response, accept: SdkRequest["accept"], host: string)
     case "sse":
       return res;
     case "text":
-      return res.text();
+      return bodyOf(res, host, () => res.text());
     case "binary":
-      return new Uint8Array(await res.arrayBuffer());
+      return new Uint8Array(await bodyOf(res, host, () => res.arrayBuffer()));
     case "json": {
       if (!isJson(res)) {
         await res.body?.cancel();
         throw notJson(res, host);
       }
+      const text = await bodyOf(res, host, () => res.text());
       try {
-        return await res.json();
+        return JSON.parse(text);
       } catch {
         throw notJson(res, host);
       }
     }
+  }
+}
+
+/** Reads a body; the connection dropping after the headers is a network failure, retried as one (a push's 202 or
+ * `409 in_progress` is sent again with its key), never `not_json`. */
+async function bodyOf<T>(res: Response, host: string, read: () => Promise<T>): Promise<T> {
+  try {
+    return await read();
+  } catch (err) {
+    throw new ApiError(0, "network", `cannot reach ${host}: the answer was cut (${(err as Error).message})`, host);
   }
 }
 
@@ -181,20 +196,26 @@ async function refusal(res: Response, host: string): Promise<ApiError> {
     await res.body?.cancel();
     return notJson(res, host);
   }
+  let text: string;
+  try {
+    text = await bodyOf(res, host, () => res.text());
+  } catch (err) {
+    return err as ApiError;
+  }
   let body: Record<string, unknown>;
   try {
-    body = (await res.json()) as Record<string, unknown>;
+    body = JSON.parse(text) as Record<string, unknown>;
   } catch {
     return notJson(res, host);
   }
   const code = typeof body.code === "string" ? body.code : `http_${res.status}`;
   const message = typeof body.message === "string" ? body.message : `${host} answered ${res.status}`;
   const { code: _c, message: _m, ...fields } = body;
+  const wait = retryAfter(res);
   if (res.status === 429) {
-    const wait = retryAfter(res);
-    return new ApiError(429, code, wait === null ? message : `${message} (try again in ${wait} s)`, host, fields);
+    return new ApiError(429, code, wait === null ? message : `${message} (try again in ${wait} s)`, host, fields, wait);
   }
-  return new ApiError(res.status, code, message, host, fields);
+  return new ApiError(res.status, code, message, host, fields, wait);
 }
 
 /** What a refusal means for the builder, and what to do; the platform's codes (contract 6) get a next step. */

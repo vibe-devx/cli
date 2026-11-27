@@ -1,0 +1,65 @@
+// One project on the fake API (C28-F4-CL-3): its head version's files behind the file, listing and code-zip routes as
+// the platform serves them (text from the file route, `415 binary` for a binary file, everything in the zip under one
+// root folder beside the export's own `.env` and `EXPORT.md`), and the push routes with handlers a test can replace.
+import { KEY, makeZip, project, startFakeApi, type Answer, type FakeApi, type Handler } from "./fake-api.js";
+
+export const V1 = "1".repeat(40);
+export const V2 = "2".repeat(40);
+
+export interface ProjectState {
+  id: string;
+  name: string;
+  version: string | null;
+  files: Map<string, Buffer>;
+  /** Paths the file route answers `415 binary` for. */
+  binary: Set<string>;
+  /** Overrides of the listing (a hostile server's paths). */
+  listing?: Array<{ path: string; size: number }>;
+  /** Overrides of the zip's entries. */
+  zip?: Parameters<typeof makeZip>[0];
+}
+
+export function state(files: Record<string, string | Buffer>, binary: string[] = []): ProjectState {
+  return {
+    id: "p_1",
+    name: "Shop Tool",
+    version: V1,
+    files: new Map(Object.entries(files).map(([p, d]) => [p, Buffer.from(d)])),
+    binary: new Set(binary),
+  };
+}
+
+const TEXT_MAX = 1024 * 1024;
+
+export async function startProject(s: ProjectState, extra: Record<string, Handler> = {}): Promise<FakeApi> {
+  const wrongVersion = (v: string | null): Answer | null =>
+    v === s.version ? null : { status: 404, json: { code: "unknown_version", message: `fake: version ${v} is not ${s.version}` } };
+  return startFakeApi(KEY, {
+    getProject: () => ({ json: { ...project(s.id, s.name), head_version: s.version } }),
+    listFiles: ({ query }) => {
+      if (query.has("version")) return { status: 400, json: { message: "fake: pull asks for the newest" } };
+      return { json: { version: s.version, files: s.listing ?? [...s.files].map(([path, d]) => ({ path, size: d.length })) } };
+    },
+    getFile: ({ query }) => {
+      const bad = wrongVersion(query.get("version"));
+      if (bad) return bad;
+      const path = query.get("path")!;
+      const d = s.files.get(path);
+      if (!d) return { status: 404, json: { code: "not_found", message: "no file" } };
+      if (s.binary.has(path)) return { status: 415, json: { code: "binary", message: "Binary file" } };
+      return d.length > TEXT_MAX ? { text: d.subarray(0, TEXT_MAX).toString("utf8"), headers: { "x-truncated": "true" } } : { text: d.toString("utf8") };
+    },
+    downloadCode: ({ query }) => {
+      const bad = wrongVersion(query.get("version"));
+      if (bad) return bad;
+      const root = `${s.id}-${s.version!.slice(0, 7)}`;
+      const entries = s.zip ?? [
+        ...[...s.files].map(([path, data]) => ({ path: `${root}/${path}`, data })),
+        { path: `${root}/.env`, data: "VITE_API_URL=https://x\n" },
+        { path: `${root}/EXPORT.md`, data: "# export\n" },
+      ];
+      return { zip: makeZip(entries) };
+    },
+    ...extra,
+  });
+}

@@ -106,8 +106,12 @@ function operation(path, method, op) {
   const allOptional = params.every((p) => !p.required && p.in !== "path");
   const args = [];
   if (params.length) args.push(`params: { ${fields.join("; ")} }${allOptional ? " = {}" : ""}`);
-  const body = op.requestBody?.content?.["application/json"]?.schema;
+  const content = op.requestBody?.content ?? {};
+  const body = content["application/json"]?.schema;
+  // A body of another media type (the push's `application/gzip`) is bytes, sent as they are with that type.
+  const rawType = body ? undefined : Object.keys(content)[0];
   if (body) args.push(`body: ${tsType(body, "    ")}`);
+  else if (rawType) args.push("body: Uint8Array");
   const pathExpr = "`" + path.replace(/\{(\w+)\}/g, (_, p) => "${encodeURIComponent(params." + p + ")}") + "`";
   const query = params.filter((p) => p.in === "query").map((p) => `${key(p.name)}: params.${camel(p.name.toLowerCase())}`);
   const headers = params.filter((p) => p.in === "header").map((p) => `${JSON.stringify(p.name)}: params.${camel(p.name.toLowerCase())}`);
@@ -116,6 +120,7 @@ function operation(path, method, op) {
   if (query.length) req.push(`query: { ${query.join(", ")} }`);
   if (headers.length) req.push(`headers: { ${headers.join(", ")} }`);
   if (body) req.push("body");
+  else if (rawType) req.push(`contentType: ${JSON.stringify(rawType)}`, "body");
   const doc = op.summary ? `    /** ${op.summary.replace(/\*\//g, "*\\/")} */\n` : "";
   return `${doc}    ${op.operationId}: (${args.join(", ")}): Promise<${type}> =>\n      transport.request({ ${req.join(", ")} }) as Promise<${type}>,`;
 }
@@ -139,7 +144,9 @@ export function generate(doc, hash) {
     '  accept: "json" | "text" | "binary" | "sse" | "none";',
     "  query?: Record<string, string | undefined>;",
     "  headers?: Record<string, string | undefined>;",
+    "  /** JSON, or bytes (`Uint8Array`) when `contentType` names their media type. */",
     "  body?: unknown;",
+    "  contentType?: string;",
     "}",
     "",
     "export interface Transport {",

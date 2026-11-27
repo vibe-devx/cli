@@ -2,7 +2,7 @@
 /* eslint-disable */
 
 /** SHA-256 of the pinned document's canonical JSON. */
-export const CONTRACT_SHA256 = "afe37bdbd5c2d699b871b83574e77e3f4e96d5fa2a89c1a3a2bbe3eda4ea72b9";
+export const CONTRACT_SHA256 = "e9503400178b480f89dc590076f83206011c7eae805395114dab8a034ace154e";
 
 export type ErrorBody = {
   message: string;
@@ -75,6 +75,23 @@ export type Queued = {
   queued: boolean;
 };
 
+export type PushOperation = {
+  operation: string;
+};
+
+export type Push = {
+  state: "running" | "done" | "failed";
+  version: string | null;
+  files_changed: number | null;
+  preview_url: string | null;
+  frozen_changed: Array<string>;
+  error: {
+    code: string;
+    message: string;
+    [field: string]: unknown;
+  } | null;
+};
+
 /** One request as the SDK describes it; `accept` says how the 2xx answer is read. */
 export interface SdkRequest {
   method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
@@ -83,7 +100,9 @@ export interface SdkRequest {
   accept: "json" | "text" | "binary" | "sse" | "none";
   query?: Record<string, string | undefined>;
   headers?: Record<string, string | undefined>;
+  /** JSON, or bytes (`Uint8Array`) when `contentType` names their media type. */
   body?: unknown;
+  contentType?: string;
 }
 
 export interface Transport {
@@ -197,6 +216,12 @@ export function createSdk(transport: Transport) {
       transport.request({ method: "PUT", path: `/projects/${encodeURIComponent(params.id)}/local-dev`, accept: "json", body }) as Promise<{
       on: boolean;
     }>,
+    /** Pushes the project's files (Editor): checked and built as a turn's output, then live in the preview. No credits. */
+    push: (params: { id: string; base: string; idempotencyKey?: string }, body: Uint8Array): Promise<PushOperation> =>
+      transport.request({ method: "POST", path: `/projects/${encodeURIComponent(params.id)}/push`, accept: "json", query: { base: params.base }, headers: { "Idempotency-Key": params.idempotencyKey }, contentType: "application/gzip", body }) as Promise<PushOperation>,
+    /** A push's state and result (kept 24 hours). */
+    getPush: (params: { id: string; operation: string }): Promise<Push> =>
+      transport.request({ method: "GET", path: `/projects/${encodeURIComponent(params.id)}/push/${encodeURIComponent(params.operation)}`, accept: "json" }) as Promise<Push>,
   };
 }
 
