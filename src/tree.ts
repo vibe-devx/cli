@@ -75,7 +75,8 @@ export function writeInside(root: string, path: string, data: Uint8Array, mode =
 
 /** The slice's ignored paths (as the builder's `pushIgnored`) and the template-owned `src/api/` (D7). */
 export function alwaysIgnored(path: string): boolean {
-  const parts = path.split("/");
+  // Any case, stricter than the builder's: on a case-insensitive disk `.ENV` is `.env`.
+  const parts = path.toLowerCase().split("/");
   if (parts[0] === "dist" || (parts[0] === "src" && parts[1] === "api")) return true;
   // `.env*` folders too, stricter than the builder's (files only): a secret in `.env/` stays on the disk.
   return parts.some((p) => p === ".git" || p === "node_modules" || p === ".kliezer" || p.startsWith(".env"));

@@ -163,21 +163,15 @@ async function readOk(res: Response, accept: SdkRequest["accept"], host: string)
     case "sse":
       return res;
     case "text":
-      return res.text();
+      return bodyOf(res, host, () => res.text());
     case "binary":
-      return new Uint8Array(await res.arrayBuffer());
+      return new Uint8Array(await bodyOf(res, host, () => res.arrayBuffer()));
     case "json": {
       if (!isJson(res)) {
         await res.body?.cancel();
         throw notJson(res, host);
       }
-      let text: string;
-      try {
-        text = await res.text();
-      } catch (err) {
-        // The connection dropped after the headers: a network failure, retried as one (a push's 202 replays).
-        throw new ApiError(0, "network", `cannot reach ${host}: the answer was cut (${(err as Error).message})`, host);
-      }
+      const text = await bodyOf(res, host, () => res.text());
       try {
         return JSON.parse(text);
       } catch {
@@ -187,14 +181,30 @@ async function readOk(res: Response, accept: SdkRequest["accept"], host: string)
   }
 }
 
+/** Reads a body; the connection dropping after the headers is a network failure, retried as one (a push's 202 or
+ * `409 in_progress` is sent again with its key), never `not_json`. */
+async function bodyOf<T>(res: Response, host: string, read: () => Promise<T>): Promise<T> {
+  try {
+    return await read();
+  } catch (err) {
+    throw new ApiError(0, "network", `cannot reach ${host}: the answer was cut (${(err as Error).message})`, host);
+  }
+}
+
 async function refusal(res: Response, host: string): Promise<ApiError> {
   if (!isJson(res)) {
     await res.body?.cancel();
     return notJson(res, host);
   }
+  let text: string;
+  try {
+    text = await bodyOf(res, host, () => res.text());
+  } catch (err) {
+    return err as ApiError;
+  }
   let body: Record<string, unknown>;
   try {
-    body = (await res.json()) as Record<string, unknown>;
+    body = JSON.parse(text) as Record<string, unknown>;
   } catch {
     return notJson(res, host);
   }

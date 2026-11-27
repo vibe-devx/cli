@@ -124,6 +124,13 @@ describe("push", () => {
     expect([...sent(pushes()[0]!).keys()].sort()).toEqual([".gitignore", "src/App.jsx", "src/dist/keep.js", "src/keep.log", "src/tmp/kept.txt"]);
   });
 
+  it("round 1: the ignored names match in any case (a case-insensitive disk)", async () => {
+    put({ "src/App.jsx": "a", ".Env.prod": "SECRET=6", "lib/NODE_MODULES/z.js": "z", "Dist/x.js": "d", "SRC/API/x.js": "t" });
+    await startPush();
+    await push(["app"], testContext(tmp, api!.host).ctx);
+    expect([...sent(pushes()[0]!).keys()]).toEqual(["src/App.jsx"]);
+  });
+
   describe("abuse: refused before anything is sent", () => {
     it("a link to a file outside the project", async () => {
       put({ "a.txt": "a" });

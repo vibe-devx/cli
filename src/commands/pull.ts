@@ -106,6 +106,8 @@ export async function pull(args: string[], ctx: Context): Promise<void> {
   }
 
   mkdirSync(root, { recursive: true });
+  // Again after making it: a link put in its place while the answers were read is refused too.
+  if (lstatSync(root).isSymbolicLink()) throw new TreeError(`${root} is a link; nothing is written through it`);
   for (const f of listing.files) writeInside(root, f.path, files.get(f.path)!);
   writeProjectFile(root, { project_id: project.id, base_version: version, host: client.host });
   ctx.out(`Pulled ${printable(project.name)} at ${version.slice(0, 7)}: ${listing.files.length} files into ${root}\n`);

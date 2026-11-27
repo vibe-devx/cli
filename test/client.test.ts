@@ -172,6 +172,16 @@ describe("refusals", () => {
     await expect(client.sdk.push({ id: "p_1", base: "a".repeat(40) }, new Uint8Array([1]))).rejects.toMatchObject({ status: 0, code: "network" });
   });
 
+  it("C28-F4-CL-3 round 1: a cut refusal, text or zip body is a network failure too", async () => {
+    const cutWith = (status: number, type: string) => () =>
+      new Response(new ReadableStream({ start: (c) => (c.enqueue(new TextEncoder().encode("{")), c.error(new TypeError("terminated"))) }), { status, headers: { "content-type": type } });
+    const f = fakeFetch([cutWith(409, "application/json"), cutWith(200, "text/plain"), cutWith(200, "application/zip")]);
+    const client = createClient({ host: "https://app.kliezer.com", key: KEY, fetch: f.fn });
+    await expect(client.sdk.push({ id: "p_1", base: "a".repeat(40) }, new Uint8Array([1]))).rejects.toMatchObject({ status: 0, code: "network" });
+    await expect(client.sdk.getFile({ id: "p_1", path: "a" })).rejects.toMatchObject({ status: 0, code: "network" });
+    await expect(client.sdk.downloadCode({ id: "p_1" })).rejects.toMatchObject({ status: 0, code: "network" });
+  });
+
   it("a network failure names the host", async () => {
     const fn = (async () => {
       throw Object.assign(new TypeError("fetch failed"), { cause: { code: "ENOTFOUND" } });

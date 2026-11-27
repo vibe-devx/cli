@@ -44,12 +44,12 @@ platform's public API, `/api/v1` (C28 D4, the credential-only mount). It stays `
   `src/project-file.ts` writes `.kliezer/project.json` (`project_id`, `base_version`, `host`; not through a link).
 - `push [dir]` (CL-3, F4 AC3, hub F3's slice): refused without `.kliezer/project.json`, and on a host that is not the key's
   (`assertSameHost`). `walkTree` leaves out the builder's `pushIgnored` paths (`dist/` at the root; `.git`,
-  `node_modules`, `.kliezer` and `.env*`, files or folders, anywhere), the template-owned `src/api/` and the root `.gitignore`'s rules
+  `node_modules`, `.kliezer` and `.env*`, files or folders, anywhere; in any case), the template-owned `src/api/` and the root `.gitignore`'s rules
   (nested `.gitignore` files are not read); a link or another non-regular file is refused with its path; the limits of
   D7 (1 MB a file, 2,000 files, 100 MB) are checked on `lstat` sizes before reading, 20 MB on the packed body before
   sending. The body is a tar.gz (`tarGz`: regular files, 0644 or 0755, pax `path` for names over 100 bytes) sent as
   `application/gzip` with `?base=` and one `Idempotency-Key` per push; a dropped connection (also one cut after the
-  answer's headers, which the client reports as `network`) or `409 in_progress` sends the same bytes and key again (4 tries). Then `GET …/push/:operation` every 2 s, at most 30 minutes; only `done` moves
+  answer's headers: the client reports any cut body, a refusal's too, as `network`) or `409 in_progress` sends the same bytes and key again (4 tries). Then `GET …/push/:operation` every 2 s, at most 30 minutes; only `done` moves
   `base_version`. `explained` words the push's codes (`stale_base`: pull; `checks_failed`: each check's output;
   `schema_change_needs_agent`: the changes and the editor link; `activation_failed {step}`, `busy`, …); other codes go to
   `describeError`. The SDK takes the push's body as `Uint8Array` (`pin.mjs`: a non-JSON request body is bytes with its
