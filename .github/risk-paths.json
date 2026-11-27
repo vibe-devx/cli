@@ -4,6 +4,11 @@
     "src/client.ts",
     "src/commands/login.ts",
     "src/context.ts",
+    "src/commands/pull.ts",
+    "src/commands/push.ts",
+    "src/tree.ts",
+    "src/archive.ts",
+    "src/project-file.ts",
     ".github/",
     "package.json",
     "package-lock.json"

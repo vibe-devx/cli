@@ -84,6 +84,17 @@ describe("the host", () => {
       /this project is on https:\/\/kliezer\.evil\.example but your key is for https:\/\/app\.kliezer\.com; the key is not sent there/,
     );
   });
+
+  it("C28-F4-CL-3 (Grok P1): the refusal never tells the builder to log in to the project file's host", () => {
+    let message = "";
+    try {
+      assertSameHost("https://app.kliezer.com", "https://kliezer.evil.example");
+    } catch (e) {
+      message = (e as Error).message;
+    }
+    expect(message).not.toMatch(/login --host https:\/\/kliezer\.evil/);
+    expect(message).toContain(".kliezer/project.json");
+  });
 });
 
 describe("429 and Retry-After", () => {
@@ -148,6 +159,17 @@ describe("refusals", () => {
         `https://app.kliezer.com answered ${status} with text/html, not the API's JSON: is a proxy, a captive portal or a wrong --host in the way?`,
       );
     }
+  });
+
+  it("C28-F4-CL-3 (Codex P2): a body cut after the headers is a network failure, not not_json", async () => {
+    const cut = () =>
+      new Response(new ReadableStream({ start: (c) => (c.enqueue(new TextEncoder().encode('{"opera')), c.error(new TypeError("terminated"))) }), {
+        status: 202,
+        headers: { "content-type": "application/json" },
+      });
+    const f = fakeFetch([cut]);
+    const client = createClient({ host: "https://app.kliezer.com", key: KEY, fetch: f.fn });
+    await expect(client.sdk.push({ id: "p_1", base: "a".repeat(40) }, new Uint8Array([1]))).rejects.toMatchObject({ status: 0, code: "network" });
   });
 
   it("a network failure names the host", async () => {

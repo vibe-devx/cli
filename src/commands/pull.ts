@@ -4,7 +4,7 @@
 // all at the one version the listing named. Every path is checked before anything is written (`tree.ts`); a folder
 // that is not empty and not this project is refused unless `--force`. Files of the folder the version does not have
 // are left as they are.
-import { mkdirSync, readdirSync, statSync } from "node:fs";
+import { lstatSync, mkdirSync, readdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { readZip, ZipError } from "../archive.js";
 import { ApiError, notTheApi, printable } from "../client.js";
@@ -38,14 +38,16 @@ export async function pull(args: string[], ctx: Context): Promise<void> {
   // The folder: missing, empty, this project's, or --force.
   let entries: string[] = [];
   try {
-    if (!statSync(root).isDirectory()) throw new TreeError(`${root} is not a folder`);
+    const st = lstatSync(root);
+    if (st.isSymbolicLink()) throw new TreeError(`${root} is a link; nothing is written through it`);
+    if (!st.isDirectory()) throw new TreeError(`${root} is not a folder`);
     entries = readdirSync(root);
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
   }
   if (entries.length > 0 && !force) {
     const mine = readProjectFile(root);
-    if (!mine || mine.project_id !== project.id) {
+    if (!mine || mine.project_id !== project.id || mine.host !== client.host) {
       throw new TreeError(`${root} is not empty and is not a pull of this project: pull into an empty folder, or pass --force to write over it`);
     }
   }

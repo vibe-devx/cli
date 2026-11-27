@@ -60,7 +60,7 @@ export function assertSameHost(storedHost: string, wantedHost: string): void {
   const stored = normalizeHost(storedHost);
   const wanted = normalizeHost(wantedHost);
   if (stored !== wanted) {
-    throw new HostError(`this project is on ${wanted} but your key is for ${stored}; the key is not sent there (kliezer login --host ${wanted})`);
+    throw new HostError(`this project is on ${wanted} but your key is for ${stored}; the key is not sent there. Check this folder's .kliezer/project.json, or pull the project again from ${stored}`);
   }
 }
 
@@ -171,8 +171,15 @@ async function readOk(res: Response, accept: SdkRequest["accept"], host: string)
         await res.body?.cancel();
         throw notJson(res, host);
       }
+      let text: string;
       try {
-        return await res.json();
+        text = await res.text();
+      } catch (err) {
+        // The connection dropped after the headers: a network failure, retried as one (a push's 202 replays).
+        throw new ApiError(0, "network", `cannot reach ${host}: the answer was cut (${(err as Error).message})`, host);
+      }
+      try {
+        return JSON.parse(text);
       } catch {
         throw notJson(res, host);
       }

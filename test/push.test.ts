@@ -109,6 +109,8 @@ describe("push", () => {
       ".env": "SECRET=1",
       ".env.local": "SECRET=2",
       "config/.env.production": "SECRET=3",
+      ".envs/secrets.txt": "SECRET=4",
+      "config/.env.d/key.txt": "SECRET=5",
       "src/api/http-backend.js": "evil",
       "debug.log": "l",
       "src/keep.log": "kept by !",
@@ -171,6 +173,15 @@ describe("push", () => {
       for (let i = 0; i <= 2000; i++) writeFileSync(join(dir, "many", `${i}.txt`), "");
       await startPush();
       await expect(push(["app"], testContext(tmp, api!.host).ctx)).rejects.toThrow("more than 2000 files");
+      expect(api!.seen).toEqual([]);
+    });
+
+    it("Codex P3: an unpacked tree over 100 MB (each file within 1 MB, under 2,000 files)", async () => {
+      mkdirSync(join(dir, "media"));
+      const mb = Buffer.alloc(1024 * 1024);
+      for (let i = 0; i < 101; i++) writeFileSync(join(dir, "media", `${i}.bin`), mb);
+      await startPush();
+      await expect(push(["app"], testContext(tmp, api!.host).ctx)).rejects.toThrow("the tree is over 104857600 bytes to push");
       expect(api!.seen).toEqual([]);
     });
 
@@ -283,6 +294,16 @@ describe("push", () => {
   });
 
   describe("Fails safely: the network drops mid-push", () => {
+    it("Codex P2: the 202's body cut after its headers is sent again with the same key", async () => {
+      put({ "a.txt": "a" });
+      await startPush({ post: [{ cut: true }] });
+      await push(["app"], testContext(tmp, api!.host).ctx);
+      const [a, b] = pushes();
+      expect(b).toBeDefined();
+      expect(a!.headers["idempotency-key"]).toBe(b!.headers["idempotency-key"]);
+      expect(base()).toBe(V2);
+    });
+
     it("a dropped answer is sent again with the same key; the platform's replay finishes it", async () => {
       put({ "a.txt": "a" });
       await startPush({ post: [{ drop: true }] });

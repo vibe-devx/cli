@@ -37,19 +37,19 @@ platform's public API, `/api/v1` (C28 D4, the credential-only mount). It stays `
 - `pull <project> [dir] [--force]` (CL-3, F4 AC2): the listing's version (the newest), text files from the file route at
   that version, and a file the route answers `415 binary`, one over its 1 MB or one whose text is not its listed size from
   the code zip (`src/archive.ts` `readZip`: the builder's export, under one root folder; a link entry, a bad CRC or size is
-  refused). Every path is checked first (`src/tree.ts` `badPath`: relative, no `..`, backslash, NUL, `.kliezer/` or `.git/`,
+  refused). Every path is checked first (`src/tree.ts` `badPath`: relative, no `..`, backslash, NUL, `.kliezer/` or `.git/` in any case,
   no name twice in any case), everything is read before anything is written, every folder on the way is `lstat`-checked and
-  the file opened `O_NOFOLLOW` (`writeInside`), so a link in the destination is refused, never followed. A folder that is not
-  empty and not this project's is refused without `--force`; files the version lacks are left as they are. Then
+  the file opened `O_NOFOLLOW` (`writeInside`), so a link in the destination is refused, never followed. A destination that is a link is refused; a folder that is not
+  empty and not this project's (its `project_id` and host) is refused without `--force`; files the version lacks are left as they are. Then
   `src/project-file.ts` writes `.kliezer/project.json` (`project_id`, `base_version`, `host`; not through a link).
 - `push [dir]` (CL-3, F4 AC3, hub F3's slice): refused without `.kliezer/project.json`, and on a host that is not the key's
   (`assertSameHost`). `walkTree` leaves out the builder's `pushIgnored` paths (`dist/` at the root; `.git`,
-  `node_modules`, `.kliezer` anywhere; files named `.env*`), the template-owned `src/api/` and the root `.gitignore`'s rules
+  `node_modules`, `.kliezer` and `.env*`, files or folders, anywhere), the template-owned `src/api/` and the root `.gitignore`'s rules
   (nested `.gitignore` files are not read); a link or another non-regular file is refused with its path; the limits of
   D7 (1 MB a file, 2,000 files, 100 MB) are checked on `lstat` sizes before reading, 20 MB on the packed body before
   sending. The body is a tar.gz (`tarGz`: regular files, 0644 or 0755, pax `path` for names over 100 bytes) sent as
-  `application/gzip` with `?base=` and one `Idempotency-Key` per push; a dropped connection or `409 in_progress` sends the
-  same bytes and key again (4 tries). Then `GET …/push/:operation` every 2 s, at most 30 minutes; only `done` moves
+  `application/gzip` with `?base=` and one `Idempotency-Key` per push; a dropped connection (also one cut after the
+  answer's headers, which the client reports as `network`) or `409 in_progress` sends the same bytes and key again (4 tries). Then `GET …/push/:operation` every 2 s, at most 30 minutes; only `done` moves
   `base_version`. `explained` words the push's codes (`stale_base`: pull; `checks_failed`: each check's output;
   `schema_change_needs_agent`: the changes and the editor link; `activation_failed {step}`, `busy`, …); other codes go to
   `describeError`. The SDK takes the push's body as `Uint8Array` (`pin.mjs`: a non-JSON request body is bytes with its
@@ -72,5 +72,5 @@ platform's public API, `/api/v1` (C28 D4, the credential-only mount). It stays `
 - `.github/workflows/ci.yml`: one job `ci` (typecheck, test on Node 22, then the built bin on Node 20) on PRs, main pushes,
   a nightly and manual runs; no label events.
 - `.github/workflows/risk-review.yml` calls the hub's reusable gate (secret `HUB_READ_TOKEN`); a PR changing a path in
-  `.github/risk-paths.json` stays red until the lead adds `lead-reviewed` for its head. Required checks on `main`: `ci` and
+  `.github/risk-paths.json` (the key's files, and since CL-3 pull, push, `tree.ts`, `archive.ts` and `project-file.ts`) stays red until the lead adds `lead-reviewed` for its head. Required checks on `main`: `ci` and
   `risk-review / risk-review` (branch protection is the PO's setting).

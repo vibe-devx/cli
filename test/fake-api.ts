@@ -69,6 +69,8 @@ export interface Answer {
   zip?: Uint8Array;
   /** Drop the connection without an answer (a network failure after the request arrived). */
   drop?: boolean;
+  /** Send a 202's headers and part of its JSON, then drop the connection. */
+  cut?: boolean;
 }
 
 export type Handler = (req: { query: URLSearchParams; params: Record<string, string>; seen: Seen }) => Answer;
@@ -111,6 +113,11 @@ export async function startFakeApi(key: string, handlers: Record<string, Handler
     const answer = handler({ query: url.searchParams, params, seen: s });
     const status = answer.status ?? 200;
     if (answer.drop) return void req.socket.destroy();
+    if (answer.cut) {
+      res.writeHead(202, { "content-type": "application/json", "content-length": "100" });
+      res.write('{"opera');
+      return void setTimeout(() => req.socket.destroy(), 20);
+    }
     if (answer.zip !== undefined) {
       res.writeHead(status, { "content-type": "application/zip", ...answer.headers });
       return res.end(answer.zip);

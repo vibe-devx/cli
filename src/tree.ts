@@ -25,7 +25,9 @@ export function badPath(path: string): string | null {
   if (path.startsWith("/") || /^[A-Za-z]:/.test(path)) return "an absolute path";
   const parts = path.split("/");
   if (parts.some((p) => p === "" || p === "." || p === "..")) return "an empty, . or .. segment";
-  if (parts[0] === ".kliezer" || parts.includes(".git")) return "a path under .kliezer/ or .git/";
+  // Any case: on a case-insensitive disk `.GIT/hooks/…` is the checkout's own hooks folder.
+  const lower = parts.map((p) => p.toLowerCase());
+  if (lower[0] === ".kliezer" || lower.includes(".git")) return "a path under .kliezer/ or .git/";
   return null;
 }
 
@@ -72,10 +74,11 @@ export function writeInside(root: string, path: string, data: Uint8Array, mode =
 // ---- the tree push sends ----
 
 /** The slice's ignored paths (as the builder's `pushIgnored`) and the template-owned `src/api/` (D7). */
-export function alwaysIgnored(path: string, isDir: boolean): boolean {
+export function alwaysIgnored(path: string): boolean {
   const parts = path.split("/");
   if (parts[0] === "dist" || (parts[0] === "src" && parts[1] === "api")) return true;
-  return parts.some((p, i) => p === ".git" || p === "node_modules" || p === ".kliezer" || (!isDir && i === parts.length - 1 && p.startsWith(".env")));
+  // `.env*` folders too, stricter than the builder's (files only): a secret in `.env/` stays on the disk.
+  return parts.some((p) => p === ".git" || p === "node_modules" || p === ".kliezer" || p.startsWith(".env"));
 }
 
 interface Rule {
@@ -159,7 +162,7 @@ export function walkTree(root: string): TreeFile[] {
       const path = rel ? `${rel}/${e.name}` : e.name;
       const st = lstatSync(join(root, path));
       const isDir = st.isDirectory();
-      if (alwaysIgnored(path, isDir) || ignoredBy(rules, path, isDir)) continue;
+      if (alwaysIgnored(path) || ignoredBy(rules, path, isDir)) continue;
       if (st.isSymbolicLink()) throw new TreeError(`${path} is a link: links are not pushed (replace it with the file, or add it to .gitignore)`);
       if (isDir) {
         visit(path);

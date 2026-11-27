@@ -71,7 +71,7 @@ describe("pull", () => {
   });
 
   describe("abuse: hostile paths from the server", () => {
-    for (const path of ["../evil.js", "/etc/evil", "src/../../evil.js", "a\\..\\evil", ".kliezer/project.json", "src/.git/config", "C:/evil", "a//b"]) {
+    for (const path of ["../evil.js", "/etc/evil", "src/../../evil.js", "a\\..\\evil", ".kliezer/project.json", "src/.git/config", "C:/evil", "a//b", ".GIT/hooks/post-checkout", "src/.Git/config", ".KLIEZER/project.json"]) {
       it(`refuses ${JSON.stringify(path)} before writing anything`, async () => {
         const s = state({ "ok.txt": "fine" });
         s.listing = [{ path: "ok.txt", size: 4 }, { path, size: 4 }];
@@ -99,6 +99,15 @@ describe("pull", () => {
       api = await startProject(state({ "src/page.jsx": "evil" }));
       writeProjectFile(dir, { project_id: "p_1", base_version: V1, host: api.host });
       await expect(pull(["p_1", "out"], testContext(tmp, api.host).ctx)).rejects.toThrow(/is a link; nothing is written through it/);
+      expect(readdirSync(outside)).toEqual([]);
+    });
+
+    it("Grok P2: a destination folder that is itself a link is refused", async () => {
+      const outside = join(tmp, "outside");
+      mkdirSync(outside);
+      symlinkSync(outside, join(tmp, "shop-tool"));
+      api = await startProject(state({ "a.txt": "evil" }));
+      await expect(pull(["p_1"], testContext(tmp, api.host).ctx)).rejects.toThrow(/is a link; nothing is written through it/);
       expect(readdirSync(outside)).toEqual([]);
     });
 
@@ -157,6 +166,16 @@ describe("pull", () => {
       api = await startProject(state({ "a.txt": "1" }));
       writeProjectFile(dir, { project_id: "p_other", base_version: V1, host: api.host });
       await expect(pull(["p_1", "out"], testContext(tmp, api.host).ctx)).rejects.toThrow(/not a pull of this project/);
+    });
+
+    it("Codex P2: the same project id on another host is not this project: refused unless --force", async () => {
+      const dir = join(tmp, "out");
+      mkdirSync(dir);
+      writeFileSync(join(dir, "mine.txt"), "mine");
+      api = await startProject(state({ "mine.txt": "theirs" }));
+      writeProjectFile(dir, { project_id: "p_1", base_version: V1, host: "https://staging.kliezer.com" });
+      await expect(pull(["p_1", "out"], testContext(tmp, api.host).ctx)).rejects.toThrow(/not a pull of this project/);
+      expect(readFileSync(join(dir, "mine.txt"), "utf8")).toBe("mine");
     });
 
     it("this project's own folder is pulled again without --force", async () => {
