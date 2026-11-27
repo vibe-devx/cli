@@ -1,7 +1,7 @@
 // `kliezer pull` (C28-F4-CL-3; hub C28 F4 AC2 and the pulled-path abuse cases) against the fake API: text files from the
 // file route, binary and large ones from the code zip, all at the listing's version; a hostile path, a link in the
 // destination or in the zip, and a folder that is another project's are refused with nothing written.
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -184,6 +184,38 @@ describe("pull", () => {
       writeFileSync(join(tmp, "out/a.txt"), "edited");
       await pull(["p_1", "out"], testContext(tmp, api.host).ctx);
       expect(readFileSync(join(tmp, "out/a.txt"), "utf8")).toBe("1");
+    });
+  });
+
+  describe("carry-in (avi-devx P3 on cli#4): the executable bit comes from the zip's Unix modes", () => {
+    const posix = process.platform !== "win32";
+    const mode = (p: string) => statSync(p).mode & 0o777;
+
+    it.runIf(posix)("a 100755 text file (from the route) and binary file (from the zip) are written 0755, the rest 0644", async () => {
+      api = await startProject(state({ "scripts/run.sh": "#!/bin/sh\n", "bin/tool": PNG, "src/App.jsx": "x" }, ["bin/tool"], ["scripts/run.sh", "bin/tool"]));
+      await pull(["p_1", "out"], testContext(tmp, api.host).ctx);
+      expect(mode(join(tmp, "out/scripts/run.sh"))).toBe(0o755);
+      expect(mode(join(tmp, "out/bin/tool"))).toBe(0o755);
+      expect(mode(join(tmp, "out/src/App.jsx"))).toBe(0o644);
+      expect(routes()).toContain(`GET /api/v1/projects/p_1/code.zip?version=${V1}`);
+    });
+
+    it.runIf(posix)("a pull over this project's folder sets the head's mode on files that exist (both ways)", async () => {
+      api = await startProject(state({ "run.sh": "#!/bin/sh\n", "a.txt": "a" }, [], ["run.sh"]));
+      await pull(["p_1", "out"], testContext(tmp, api.host).ctx);
+      chmodSync(join(tmp, "out/run.sh"), 0o644);
+      chmodSync(join(tmp, "out/a.txt"), 0o755);
+      await pull(["p_1", "out"], testContext(tmp, api.host).ctx);
+      expect(mode(join(tmp, "out/run.sh"))).toBe(0o755);
+      expect(mode(join(tmp, "out/a.txt"))).toBe(0o644);
+    });
+
+    it.runIf(posix)("a file the zip lacks (the export leaves some out) is written 0644 and the pull goes on", async () => {
+      const s = state({ "a.txt": "a", "run.sh": "x" }, [], ["run.sh"]);
+      s.zip = [{ path: "p_1-1111111/a.txt", data: "a" }];
+      api = await startProject(s);
+      await pull(["p_1", "out"], testContext(tmp, api.host).ctx);
+      expect(mode(join(tmp, "out/run.sh"))).toBe(0o644);
     });
   });
 

@@ -396,4 +396,17 @@ describe("round trip on the fake server", () => {
     });
     expect(readFileSync(join(dir, ".kliezer/project.json"), "utf8")).toContain(V2);
   });
+
+  it.runIf(process.platform !== "win32")("carry-in (avi-devx P3 on cli#4): a pulled 100755 file is pushed 0755 again", async () => {
+    let body: Buffer | undefined;
+    api = await startProject(state({ "run.sh": "#!/bin/sh\n", "a.txt": "a" }, [], ["run.sh"]), {
+      push: ({ seen }) => ((body = seen.body), { status: 202, json: { operation: "op_1" } }),
+      getPush: () => done(),
+    });
+    await pull(["p_1", "app"], testContext(tmp, api.host).ctx);
+    await push(["app"], testContext(tmp, api.host).ctx);
+    const tar = readTarGz(body!);
+    expect(tar.get("run.sh")!.mode).toBe(0o755);
+    expect(tar.get("a.txt")!.mode).toBe(0o644);
+  });
 });

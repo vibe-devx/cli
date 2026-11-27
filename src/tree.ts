@@ -5,7 +5,7 @@
 // are left out, a path the CLI will not send that the platform would not keep either is refused by name (never dropped),
 // a link or any other non-regular file is refused with its path, and the limits are checked on the sizes `lstat` gives,
 // before a byte is read.
-import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, writeSync, type Stats } from "node:fs";
+import { closeSync, constants, fchmodSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, writeSync, type Stats } from "node:fs";
 import { join } from "node:path";
 
 const NOFOLLOW = constants.O_NOFOLLOW ?? 0;
@@ -65,6 +65,8 @@ export function writeInside(root: string, path: string, data: Uint8Array, mode =
   }
   try {
     if (!fstatSync(fd).isFile()) throw new TreeError(`${file} is not a regular file`);
+    // An existing file keeps its mode through `O_CREAT`: set the head's (both ways), as the umask does not apply here.
+    if (process.platform !== "win32") fchmodSync(fd, mode);
     let at = 0;
     while (at < data.length) at += writeSync(fd, data, at);
   } finally {

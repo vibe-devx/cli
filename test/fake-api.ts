@@ -168,8 +168,9 @@ export function project(id: string, name: string) {
 
 // ---- pull and push (C28-F4-CL-3) ----
 
-/** A zip as the builder's export writes it (stored or deflated, Unix modes); `link` marks an entry as a symlink. */
-export function makeZip(entries: Array<{ path: string; data: Buffer | string; link?: boolean; badCrc?: boolean }>): Buffer {
+/** A zip as the builder's export writes it (stored or deflated, Unix modes: `mode`, 0644 when absent); `link` marks an
+ * entry as a symlink. */
+export function makeZip(entries: Array<{ path: string; data: Buffer | string; link?: boolean; badCrc?: boolean; mode?: number }>): Buffer {
   const parts: Buffer[] = [];
   const central: Buffer[] = [];
   let offset = 0;
@@ -199,7 +200,7 @@ export function makeZip(entries: Array<{ path: string; data: Buffer | string; li
     cd.writeUInt32LE(body.length, 20);
     cd.writeUInt32LE(data.length, 24);
     cd.writeUInt16LE(name.length, 28);
-    cd.writeUInt32LE((((e.link ? 0o120000 : 0o100000) | 0o644) << 16) >>> 0, 38);
+    cd.writeUInt32LE((((e.link ? 0o120000 : 0o100000) | (e.mode ?? 0o644)) << 16) >>> 0, 38);
     cd.writeUInt32LE(offset, 42);
     parts.push(local, name, body);
     central.push(cd, name);

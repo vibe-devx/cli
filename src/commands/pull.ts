@@ -1,12 +1,12 @@
 // `kliezer pull <project> [dir] [--force]` (C28-F4-CL-3; hub C28 F4 AC2): writes the head version's files into `dir`
 // (default: a folder named after the project) and `.kliezer/project.json`. Text files come from the file route; a file
 // the route calls binary (415), one over its 1 MB, or one whose text is not its listed size comes from the code zip,
-// all at the one version the listing named. Every path is checked before anything is written (`tree.ts`); a folder
-// that is not empty and not this project is refused unless `--force`. Files of the folder the version does not have
-// are left as they are.
+// all at the one version the listing named; each file's executable bit is the zip's (the zip is always read for it).
+// Every path is checked before anything is written (`tree.ts`); a folder that is not empty and not this project is
+// refused unless `--force`. Files of the folder the version does not have are left as they are.
 import { lstatSync, mkdirSync, readdirSync } from "node:fs";
 import { resolve } from "node:path";
-import { readZip, ZipError } from "../archive.js";
+import { readZip, zipExecutables, ZipError } from "../archive.js";
 import { ApiError, notTheApi, printable } from "../client.js";
 import { signedIn, type Context } from "../context.js";
 import { readProjectFile, writeProjectFile } from "../project-file.js";
@@ -84,14 +84,17 @@ export async function pull(args: string[], ctx: Context): Promise<void> {
       else throw err;
     }
   }
-  if (fromZip.length > 0) {
+  // The zip always: the listing has no modes, and its external attributes keep a 100755 file's executable bit.
+  const executable = new Set<string>();
+  if (listing.files.length > 0) {
     const want = new Set(fromZip);
     const zip = await sdk.downloadCode({ id: project.id, version });
     // The zip puts every file under one root folder (`<app>-<version>/`); the rest of the name is the file's path.
     const below = (p: string) => p.slice(p.indexOf("/") + 1);
     let got;
     try {
-      got = readZip(zip, (p) => p.includes("/") && want.has(below(p)), ZIP_ENTRY_MAX);
+      for (const p of zipExecutables(zip)) if (p.includes("/")) executable.add(below(p));
+      got = want.size ? readZip(zip, (p) => p.includes("/") && want.has(below(p)), ZIP_ENTRY_MAX) : [];
     } catch (err) {
       if (err instanceof ZipError) throw new TreeError(`the code zip was refused: ${printable(err.message)}; nothing was written`);
       throw err;
@@ -108,7 +111,7 @@ export async function pull(args: string[], ctx: Context): Promise<void> {
   mkdirSync(root, { recursive: true });
   // Again after making it: a link put in its place while the answers were read is refused too.
   if (lstatSync(root).isSymbolicLink()) throw new TreeError(`${root} is a link; nothing is written through it`);
-  for (const f of listing.files) writeInside(root, f.path, files.get(f.path)!);
+  for (const f of listing.files) writeInside(root, f.path, files.get(f.path)!, executable.has(f.path) ? 0o755 : 0o644);
   writeProjectFile(root, { project_id: project.id, base_version: version, host: client.host });
   ctx.out(`Pulled ${printable(project.name)} at ${version.slice(0, 7)}: ${listing.files.length} files into ${root}\n`);
 }
