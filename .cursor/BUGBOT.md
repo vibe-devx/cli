@@ -18,7 +18,7 @@ Cross-repo hub KB and cycle task specs live in `vibe-devx/apps` (`gh api -H 'Acc
    - Label events (`labeled`/`unlabeled`) only in `.github/workflows/risk-review.yml`; `ci.yml` lists none.
 
 4. **Release (`.github/workflows/`, `package.json`):**
-   - No npm token in the repo, a workflow or its secrets; a release publishes from a `v*` tag with trusted publishing (OIDC) and provenance only. `private: true` stays until the release task.
+   - No npm token in the repo, a workflow or its secrets; a release publishes from a `v*` tag with trusted publishing (OIDC) and provenance only (`release.yml`; `test/release.test.ts` holds it), and `prepublishOnly` keeps refusing a publish outside that workflow.
    - Code runs on Node 20 (the `engines` floor): no newer Node API.
 
 5. **Tests:** no test calls a live API or reads the real `~/.config`; a test must not compare a literal date with the real clock.

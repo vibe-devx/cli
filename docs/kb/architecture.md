@@ -1,13 +1,12 @@
 ---
 summary: CLI layout — the @kliezer/cli package and its kliezer bin (src/index.ts, built to dist/), the commands, the client, the stored key, the SDK pinned from the platform's OpenAPI document, and the tests and CI (ci, risk-review) that hold it
-covers: [package.json, package-lock.json, tsconfig.json, tsconfig.build.json, src/, test/, contracts/, scripts/, .github/workflows/ci.yml, .github/workflows/risk-review.yml, .github/risk-paths.json, .cursor/BUGBOT.md]
+covers: [package.json, package-lock.json, tsconfig.json, tsconfig.build.json, src/, test/, contracts/, scripts/, .github/workflows/ci.yml, .github/workflows/risk-review.yml, .github/workflows/release.yml, .github/risk-paths.json, .cursor/BUGBOT.md, README.md]
 updated: 2026-11-27
 ---
 # CLI architecture
 
 The npm package `@kliezer/cli` (hub C28 D9): a builder (person) signs in with an API key and works on their apps over the
-platform's public API, `/api/v1` (C28 D4, the credential-only mount). It stays `private: true` until the release task
-(C28-F4-CL-5).
+platform's public API, `/api/v1` (C28 D4, the credential-only mount). It is published from a `v*` tag only (§ Release).
 
 ## Shape
 
@@ -66,7 +65,7 @@ platform's public API, `/api/v1` (C28 D4, the credential-only mount). It stays `
   asked (`ask`) whether to allow local development (`PUT …/local-dev {on: true}`: the runtime then takes
   `http://localhost:5173`); a key below Admin is told what to ask an Admin. The document has no read of the setting, so an
   Admin is asked on every run. The runtime URL is `VITE_API_URL` in the code zip's root `.env` at `base_version` (the
-  builder's `envFile`; `https`, or `http` on loopback, no credentials). Then `npm install` and `npm exec --no -- vite
+  builder's `envFile`; `https`, or `http` on loopback, no credentials). A first run that pulled reuses the pull's zip (`pullProject` returns it), so the zip is downloaded once (CL-5). Then `npm install` and `npm exec --no -- vite
   --port 5173 --strictPort` in the folder, with the user's environment minus every `KLIEZER_*` variable (the key) plus
   `VITE_API_URL` and `npm_config_legacy_peer_deps=true` (the export's `.npmrc`). Ctrl-C (`onInterrupt`) sends SIGINT to
   the running program and `dev` returns.
@@ -92,5 +91,22 @@ platform's public API, `/api/v1` (C28 D4, the credential-only mount). It stays `
   a nightly and manual runs; no label events.
 - `.github/workflows/risk-review.yml` calls the hub's reusable gate (secret `HUB_READ_TOKEN`); a PR changing a path in
   `.github/risk-paths.json` (the key's files, and since CL-3 pull, push, `tree.ts`, `archive.ts` and `project-file.ts`; since CL-4
-  `pull-project.ts`) stays red until the lead adds `lead-reviewed` for its head. Required checks on `main`: `ci` and
+  `pull-project.ts`; since CL-5 `dev.ts` and `scripts/release-guard.mjs`) stays red until the lead adds `lead-reviewed` for its head. Required checks on `main`: `ci` and
   `risk-review / risk-review` (branch protection is the PO's setting).
+
+## Release
+
+- `.github/workflows/release.yml` (CL-5, F4 AC6, D9) runs only on a pushed `v*` tag: `npm ci`, typecheck and test on Node
+  22, the tag must be `v` + `package.json` `version`, then on Node 24 (npm 11.5.1 or later, checked) `npm publish
+  --dry-run` and `npm publish --provenance --access public`. The job alone has `id-token: write`; there is no npm token,
+  no `registry-url` and no secret. A failed run's last step says nothing was published and which npm setting to check.
+  `test/release.test.ts` holds the trigger, the permissions, the step order, the absence of a token and the packed files
+  (`npm pack --dry-run`: only `dist/`, `README.md`, `package.json`).
+- `prepublishOnly` (`scripts/release-guard.mjs`) refuses `npm publish` unless `GITHUB_WORKFLOW_REF` is this repo's
+  `release.yml` at a `refs/tags/v…` ref, which replaces the old `private: true`.
+- Needs from the PO, outside the repo: the npm scope `@kliezer`, and the trusted publisher for `@kliezer/cli`
+  (organization `vibe-devx`, repository `cli`, workflow `release.yml`, no environment). npm sets a trusted publisher up on
+  a package that exists, and generates provenance only from a public repository; `--provenance` makes a publish from a
+  private one fail (E422) rather than ship without it.
+- To release: a PR sets `version`, then the PO pushes the tag `v<version>` on `main` (D17). A bad release is deprecated on
+  npm and the previous version re-tagged `latest`.

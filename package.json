@@ -1,8 +1,11 @@
 {
   "name": "@kliezer/cli",
-  "private": true,
   "version": "0.0.0",
   "description": "KliEzer command line: sign in with an API key, pull, push and run your apps locally.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/vibe-devx/cli.git"
+  },
   "type": "module",
   "engines": {
     "node": ">=20"
@@ -24,6 +27,7 @@
     "build": "tsc -p tsconfig.build.json",
     "pin": "node scripts/pin.mjs",
     "typecheck": "tsc --noEmit",
+    "prepublishOnly": "node scripts/release-guard.mjs",
     "pretest": "npm run build",
     "test": "vitest run"
   },

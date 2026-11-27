@@ -7,6 +7,8 @@
     "src/commands/pull.ts",
     "src/pull-project.ts",
     "src/commands/push.ts",
+    "src/commands/dev.ts",
+    "scripts/release-guard.mjs",
     "src/tree.ts",
     "src/archive.ts",
     "src/project-file.ts",

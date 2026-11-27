@@ -24,7 +24,14 @@ export function folderName(name: string, id: string): string {
 }
 
 /** Pulls `project` (as `GET /projects/:id` answered it) into `root`, an absolute path. */
-export async function pullProject(ctx: Context, client: Client, project: Project, root: string, opts: { force: boolean }): Promise<void> {
+/** Pulls `project` into `root`; returns the code zip it read (of the version written to `.kliezer/project.json`), if any. */
+export async function pullProject(
+  ctx: Context,
+  client: Client,
+  project: Project,
+  root: string,
+  opts: { force: boolean },
+): Promise<{ zip: Uint8Array | undefined }> {
   const sdk = client.sdk;
   const force = opts.force;
   const id = project.id;
@@ -79,9 +86,10 @@ export async function pullProject(ctx: Context, client: Client, project: Project
   }
   // The zip always: the listing has no modes, and its external attributes keep a 100755 file's executable bit.
   const executable = new Set<string>();
+  let zip: Uint8Array | undefined;
   if (listing.files.length > 0) {
     const want = new Set(fromZip);
-    const zip = await sdk.downloadCode({ id: project.id, version });
+    zip = await sdk.downloadCode({ id: project.id, version });
     // The zip puts every file under one root folder (`<app>-<version>/`); the rest of the name is the file's path.
     const below = (p: string) => p.slice(p.indexOf("/") + 1);
     let got;
@@ -107,4 +115,5 @@ export async function pullProject(ctx: Context, client: Client, project: Project
   for (const f of listing.files) writeInside(root, f.path, files.get(f.path)!, executable.has(f.path) ? 0o755 : 0o644);
   writeProjectFile(root, { project_id: project.id, base_version: version, host: client.host });
   ctx.out(`Pulled ${printable(project.name)} at ${version.slice(0, 7)}: ${listing.files.length} files into ${root}\n`);
+  return { zip };
 }

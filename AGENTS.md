@@ -15,8 +15,9 @@ an API key and lists, pulls, pushes and runs their apps locally over the platfor
   edited by hand; tests in `test/`. No shared files.
 - **The key is a secret.** It is never printed, logged, put in a URL or sent to any host but the API's. It is stored only
   in `~/.config/kliezer/credentials.json` with mode 0600, or read from `KLIEZER_API_KEY`.
-- **No publish by hand.** `private: true` until the release task (C28-F4-CL-5): releases go from a `v*` tag through npm
-  trusted publishing (OIDC) with provenance; no npm token lives in the repo or its secrets.
+- **No publish by hand.** Releases go only from a `v*` tag through `.github/workflows/release.yml`, npm trusted
+  publishing (OIDC) with provenance; no npm token lives in the repo or its secrets. `prepublishOnly`
+  (`scripts/release-guard.mjs`) refuses a publish anywhere else (C28-F4-CL-5).
 - A test must not compare a literal date with the real clock: fake the clock or pass `now`. A test never calls a live API.
 - KB: read only the docs named in your task brief (or `docs/kb/architecture.md`); open `docs/kb/INDEX.md` only to find a
   doc the brief does not name. Update docs whose frontmatter `covers` include paths you changed.
