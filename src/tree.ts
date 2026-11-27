@@ -1,7 +1,8 @@
 // A project's files on the builder's disk (C28-F4-CL-3; hub C28 F4 AC2, AC3 and its path and link abuse cases).
 // `pull` writes paths a server named: each is checked first (relative, no `..`, no backslash or NUL), every folder on the
 // way is checked with `lstat` (a link anywhere is refused, never followed), and the file is opened with `O_NOFOLLOW`.
-// `push` walks the tree: the slice's ignored paths, the template-owned `src/api/` and the root `.gitignore` are left out,
+// `push` walks the tree: what the platform keeps from the head (the builder's `pushSkipped`) and the root `.gitignore`
+// are left out, a path the CLI will not send that the platform would not keep either is refused by name (never dropped),
 // a link or any other non-regular file is refused with its path, and the limits are checked on the sizes `lstat` gives,
 // before a byte is read.
 import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, writeSync, type Stats } from "node:fs";
@@ -73,13 +74,32 @@ export function writeInside(root: string, path: string, data: Uint8Array, mode =
 
 // ---- the tree push sends ----
 
-/** The slice's ignored paths (as the builder's `pushIgnored`) and the template-owned `src/api/` (D7). */
-export function alwaysIgnored(path: string): boolean {
-  // Any case, stricter than the builder's: on a case-insensitive disk `.ENV` is `.env`.
-  const parts = path.toLowerCase().split("/");
-  if (parts[0] === "dist" || (parts[0] === "src" && parts[1] === "api")) return true;
-  // `.env*` folders too, stricter than the builder's (files only): a secret in `.env/` stays on the disk.
-  return parts.some((p) => p === ".git" || p === "node_modules" || p === ".kliezer" || p.startsWith(".env"));
+/** The builder's `TEMPLATE_OWNED_FILES` (`@builder/template` `src/owned.ts`): a push never writes them, the platform puts
+ * the template's copy in their place. */
+const TEMPLATE_OWNED = ["src/api/http-backend.js", "src/api/session.js", "src/api/local-backend.js", "src/api/client.js"];
+
+/** What the platform never writes from a push, exactly as the builder's `pushSkipped` (`apps/api/src/push.ts`, over
+ * `pushIgnored` in `archive.ts`): `.git/`, `node_modules/`, `.kliezer/` at any depth, a top-level `dist/`, a last
+ * segment `.env*` (all case-sensitive), the top-level `.builder/` and `attachments/`, and the template-owned files in
+ * any case. Except the template-owned ones, the platform keeps each from the head, so leaving them out loses nothing. */
+export function pushSkipped(path: string): boolean {
+  const parts = path.split("/");
+  const ignored = parts[0] === "dist" || parts.some((p, i) => p === ".git" || p === "node_modules" || p === ".kliezer" || (i === parts.length - 1 && p.startsWith(".env")));
+  const lower = path.toLowerCase();
+  return ignored || parts[0] === ".builder" || parts[0] === "attachments" || TEMPLATE_OWNED.some((o) => lower === o || lower.startsWith(`${o}/`));
+}
+
+/** Why the CLI will not send `path` although the platform would neither skip nor keep it (so leaving it out would delete
+ * it from the new version), or null: the skipped names in another case (on a case-insensitive disk `.ENV` is `.env`)
+ * and a `.env*` folder (a secret in `.env.d/` stays on the disk). Named by its first such segment. */
+export function refusedPath(path: string): string | null {
+  if (pushSkipped(path)) return null;
+  const parts = path.split("/");
+  const at = parts.findIndex((p, i) => {
+    const l = p.toLowerCase();
+    return (i === 0 && l === "dist") || l === ".git" || l === "node_modules" || l === ".kliezer" || l.startsWith(".env");
+  });
+  return at < 0 ? null : parts.slice(0, at + 1).join("/");
 }
 
 interface Rule {
@@ -163,7 +183,15 @@ export function walkTree(root: string): TreeFile[] {
       const path = rel ? `${rel}/${e.name}` : e.name;
       const st = lstatSync(join(root, path));
       const isDir = st.isDirectory();
-      if (alwaysIgnored(path) || ignoredBy(rules, path, isDir)) continue;
+      // The builder's rules name files; a folder is judged as a file inside it (`.env.d/` is not a last segment).
+      const probe = isDir ? `${path}/-` : path;
+      if (pushSkipped(probe) || ignoredBy(rules, path, isDir)) continue;
+      const refused = refusedPath(probe);
+      if (refused) {
+        throw new TreeError(
+          `${refused} is not pushed (it may hold a secret or a build, but the platform would not keep it either, so the new version would lose it): rename it, or add it to .gitignore to leave it out on purpose`,
+        );
+      }
       if (st.isSymbolicLink()) throw new TreeError(`${path} is a link: links are not pushed (replace it with the file, or add it to .gitignore)`);
       if (isDir) {
         visit(path);
