@@ -58,7 +58,7 @@ export async function startProject(s: ProjectState, extra: Record<string, Handle
       const root = `${s.id}-${s.version!.slice(0, 7)}`;
       const entries = s.zip ?? [
         ...[...s.files].map(([path, data]) => ({ path: `${root}/${path}`, data, mode: s.executable.has(path) ? 0o755 : 0o644 })),
-        { path: `${root}/.env`, data: "VITE_API_URL=https://x\n" },
+        { path: `${root}/.env`, data: "VITE_API_URL=https://p-1.kliezer.app\n" },
         { path: `${root}/EXPORT.md`, data: "# export\n" },
       ];
       return { zip: makeZip(entries) };

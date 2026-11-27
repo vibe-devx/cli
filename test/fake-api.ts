@@ -263,6 +263,13 @@ export function testContext(cwd: string, host: string, opts: { now?: () => numbe
     fetch,
     sleep: async (ms) => void sleeps.push(ms),
     readSecret: async () => "",
+    ask: async () => {
+      throw new Error("fake: no question expected");
+    },
+    spawn: () => {
+      throw new Error("fake: no program expected");
+    },
+    onInterrupt: () => () => {},
     now: opts.now,
   };
   return { ctx, out, err, sleeps };

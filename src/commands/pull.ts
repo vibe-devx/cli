@@ -18,7 +18,8 @@ const TEXT_MAX = 1024 * 1024;
 /** No single file of a version is taken larger than this from the zip. */
 const ZIP_ENTRY_MAX = 64 * 1024 * 1024;
 
-function folderName(name: string, id: string): string {
+/** The folder `pull` writes into when no `dir` is given (also `dev`'s). */
+export function folderName(name: string, id: string): string {
   const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60);
   return slug || id;
 }

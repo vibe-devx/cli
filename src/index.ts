@@ -4,6 +4,7 @@
 import { readFileSync } from "node:fs";
 import { describeError, maskKeys } from "./client.js";
 import { defaultContext, type Context } from "./context.js";
+import { dev } from "./commands/dev.js";
 import { login, readSecret } from "./commands/login.js";
 import { logout } from "./commands/logout.js";
 import { projects } from "./commands/projects.js";
@@ -13,7 +14,7 @@ import { whoami } from "./commands/whoami.js";
 
 const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string };
 
-const commands: Record<string, (args: string[], ctx: Context) => Promise<void>> = { login, logout, whoami, projects, pull, push };
+const commands: Record<string, (args: string[], ctx: Context) => Promise<void>> = { login, logout, whoami, projects, pull, push, dev };
 
 const USAGE = `kliezer ${pkg.version}
 
@@ -23,6 +24,7 @@ const USAGE = `kliezer ${pkg.version}
   kliezer projects              the workspace's projects
   kliezer pull <project> [dir]  write the project's files into dir (--force: into a folder that is not empty)
   kliezer push [dir]            push the pulled folder's files as a new version
+  kliezer dev [<project> [dir]] run the app locally on the project's backend (pulls it first if needed)
 
   --debug    print the stack of an error
   --version  print the version
