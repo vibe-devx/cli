@@ -1,0 +1,80 @@
+# A copy of the hub's reusable risk-review gate (vibe-devx/apps .github/workflows/risk-review.yml at 6a72f9b6), kept in this repo
+# because a public repository cannot call a reusable workflow of a private one (vibe-devx/cli went public 2026-11-28). The gate
+# logic stays the hub's scripts/risk-review.mjs, checked out with HUB_READ_TOKEN; keep this file in step with the hub's.
+name: risk-review
+on:
+  workflow_call:
+    inputs:
+      allowed-actors:
+        description: Comma-separated logins that may add `lead-reviewed` (C31 D3).
+        type: string
+        default: avi-devx,coder-devx
+      hub-ref:
+        description: The hub ref whose scripts/risk-review.mjs runs.
+        type: string
+        default: main
+    secrets:
+      hub-token:
+        description: A token that reads vibe-devx/apps (private); omitted when the caller is the hub itself.
+        required: false
+permissions: {}
+jobs:
+  risk-review:
+    name: risk-review
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write
+      issues: write
+    steps:
+      - name: Check out the caller's risk paths as they are on the base branch (a PR cannot edit its own gate)
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          sparse-checkout: .github/risk-paths.json
+          sparse-checkout-cone-mode: false
+      - name: Check out the PR head's risk paths (read only when the base has none, C31-F6-HUB-g11)
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ github.event.pull_request.head.repo.full_name }}
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: .risk-review-head
+          sparse-checkout: .github/risk-paths.json
+          sparse-checkout-cone-mode: false
+      - name: Check out the hub's gate script
+        uses: actions/checkout@v4
+        with:
+          repository: vibe-devx/apps
+          ref: ${{ inputs.hub-ref }}
+          token: ${{ secrets.hub-token || github.token }}
+          path: .risk-review-hub
+          sparse-checkout: scripts/risk-review.mjs
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Ensure the gate's labels exist
+        # The gate adds `risk` with `gh pr edit --add-label`, which fails on a label the repo does not have ("'risk' not found" on
+        # apps#294). The labels are created here, in the workflow file the calling repo executes, idempotently (`--force`).
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh label create risk --repo "$GITHUB_REPOSITORY" --color B60205 --force \
+            --description "Touches a risk path (.github/risk-paths.json): red until lead-reviewed on the head (C31 D3)"
+          gh label create lead-reviewed --repo "$GITHUB_REPOSITORY" --color 0E8A16 --force \
+            --description "The lead reviewed this head; added only by avi-devx or coder-devx, cleared on every push (C31 D3)"
+      - name: Gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          EVENT_ACTION: ${{ github.event.action }}
+          EVENT_LABEL: ${{ github.event.label.name }}
+          EVENT_ACTOR: ${{ github.event.sender.login }}
+          EVENT_TIME: ${{ github.event.pull_request.updated_at }}
+          ALLOWED: ${{ inputs.allowed-actors }}
+        run: |
+          node .risk-review-hub/scripts/risk-review.mjs --repo "$GITHUB_REPOSITORY" --pr "$PR_NUMBER" --head "$HEAD_SHA" \
+            --event "$EVENT_ACTION" --label-name "$EVENT_LABEL" --event-actor "$EVENT_ACTOR" --event-time "$EVENT_TIME" --paths-file .github/risk-paths.json \
+            --head-paths-file .risk-review-head/.github/risk-paths.json --allowed "$ALLOWED"
