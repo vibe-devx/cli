@@ -128,7 +128,7 @@ export function loadCredentials(dir: string): Credentials | null {
     const st = fstatSync(fd);
     if (!st.isFile()) throw new CredentialsError(`${file} is not a regular file`);
     if (!WIN && (st.mode & 0o077) !== 0) {
-      throw new CredentialsError(`${file} can be read by other users: run chmod 600 ${file}, or kliezer login again`);
+      throw new CredentialsError(`${file} can be read by other users: run chmod 600 ${file}, or kli login again`);
     }
     text = readFileSync(fd, "utf8");
   } finally {
@@ -138,11 +138,11 @@ export function loadCredentials(dir: string): Credentials | null {
   try {
     parsed = JSON.parse(text);
   } catch {
-    throw new CredentialsError(`${file} is not valid JSON: run kliezer login again`);
+    throw new CredentialsError(`${file} is not valid JSON: run kli login again`);
   }
   const { host, key } = (parsed ?? {}) as Partial<Credentials>;
   if (typeof host !== "string" || typeof key !== "string" || !KEY_FORM.test(key)) {
-    throw new CredentialsError(`${file} does not hold a host and a workspace key: run kliezer login again`);
+    throw new CredentialsError(`${file} does not hold a host and a workspace key: run kli login again`);
   }
   return { host: normalizeHost(host), key };
 }

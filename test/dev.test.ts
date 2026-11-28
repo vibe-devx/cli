@@ -242,8 +242,8 @@ describe("dev", () => {
   });
 
   it("refuses a usage it does not know", async () => {
-    await expect(dev(["--fast"], testContext(tmp, "http://127.0.0.1:1").ctx)).rejects.toThrow("usage: kliezer dev");
-    await expect(dev(["a", "b", "c"], testContext(tmp, "http://127.0.0.1:1").ctx)).rejects.toThrow("usage: kliezer dev");
+    await expect(dev(["--fast"], testContext(tmp, "http://127.0.0.1:1").ctx)).rejects.toThrow("usage: kli dev");
+    await expect(dev(["a", "b", "c"], testContext(tmp, "http://127.0.0.1:1").ctx)).rejects.toThrow("usage: kli dev");
   });
 });
 

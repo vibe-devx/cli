@@ -11,6 +11,7 @@
     "node": ">=20"
   },
   "bin": {
+    "kli": "dist/index.js",
     "kliezer": "dist/index.js"
   },
   "exports": {

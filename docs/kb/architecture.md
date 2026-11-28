@@ -1,7 +1,7 @@
 ---
-summary: CLI layout — the @kliezer/cli package and its kliezer bin (src/index.ts, built to dist/), the commands, the client, the stored key, the SDK pinned from the platform's OpenAPI document, and the tests and CI (ci, risk-review) that hold it
+summary: CLI layout — the @kliezer/cli package and its kli bin (alias kliezer) (src/index.ts, built to dist/), the commands, the client, the stored key, the SDK pinned from the platform's OpenAPI document, and the tests and CI (ci, risk-review) that hold it
 covers: [package.json, package-lock.json, tsconfig.json, tsconfig.build.json, src/, test/, contracts/, scripts/, .github/workflows/ci.yml, .github/workflows/risk-review.yml, .github/workflows/release.yml, .github/risk-paths.json, .cursor/BUGBOT.md, README.md]
-updated: 2026-11-27
+updated: 2026-11-28
 ---
 # CLI architecture
 
@@ -10,7 +10,7 @@ platform's public API, `/api/v1` (C28 D4, the credential-only mount). It is publ
 
 ## Shape
 
-- `src/index.ts` is the `kliezer` bin (`package.json` `bin`, built by `tsc -p tsconfig.build.json` to `dist/index.js`, with
+- `src/index.ts` is the `kli` bin, also installed as `kliezer` (`package.json` `bin`, built by `tsc -p tsconfig.build.json` to `dist/index.js`, with
   a `#!/usr/bin/env node` line). With no argument, `--version` or `-v` it prints the package version; `--help` the usage;
   otherwise it runs a command from `src/commands/<command>.ts` (`login`, `logout`, `whoami`, `projects`, `pull`, `push`,
   `dev`). An error prints one line, `--debug` adds the stack; both pass through `maskKeys`.

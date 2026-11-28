@@ -140,7 +140,7 @@ describe("refusals", () => {
   it.each([
     ["terms_required", 403, /Accept the current Terms in the editor at https:\/\/app\.kliezer\.com/],
     ["out_of_credits", 402, /no credits left/],
-    ["credential_invalid", 401, /kliezer login/],
+    ["credential_invalid", 401, /kli login/],
     ["pro_required", 402, /paid plan/],
   ])("give the next step for %s", async (code, status, hint) => {
     const f = fakeFetch([json(status, { code, message: "Refused." })]);

@@ -222,8 +222,8 @@ async function refusal(res: Response, host: string): Promise<ApiError> {
 export function describeError(err: unknown): string {
   if (!(err instanceof ApiError)) return mask(err instanceof Error ? err.message : String(err));
   const next: Record<string, string> = {
-    credential_required: "Run kliezer login.",
-    credential_invalid: "The key is unknown, revoked or expired: make a new one in the workspace settings and run kliezer login.",
+    credential_required: "Run kli login.",
+    credential_invalid: "The key is unknown, revoked or expired: make a new one in the workspace settings and run kli login.",
     pro_required: "Workspace keys need a paid plan.",
     out_of_credits: "The workspace has no credits left.",
     terms_required: `Accept the current Terms in the editor at ${err.host}, then try again.`,

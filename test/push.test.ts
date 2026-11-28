@@ -195,7 +195,7 @@ describe("push", () => {
       const home = join(tmp, "home");
       mkdirSync(home);
       writeFileSync(join(home, "huge.bin"), randomBytes(2 * 1024 * 1024));
-      await expect(push(["home"], testContext(tmp, api!.host).ctx)).rejects.toThrow("is not a pulled project (no .kliezer/project.json): run kliezer pull <project> first");
+      await expect(push(["home"], testContext(tmp, api!.host).ctx)).rejects.toThrow("is not a pulled project (no .kliezer/project.json): run kli pull <project> first");
       expect(api!.seen).toEqual([]);
     });
 
@@ -252,7 +252,7 @@ describe("push", () => {
     it("stale_base: says to pull, stops, base_version unchanged", async () => {
       put({ "a.txt": "a" });
       await startPush({ polls: [failed({ code: "stale_base", message: "The project has a newer version.", head: V2 })] });
-      await expect(push(["app"], testContext(tmp, api!.host).ctx)).rejects.toThrow(`newer version (${V2.slice(0, 7)}) than this folder: run kliezer pull p_1`);
+      await expect(push(["app"], testContext(tmp, api!.host).ctx)).rejects.toThrow(`newer version (${V2.slice(0, 7)}) than this folder: run kli pull p_1`);
       expect(base()).toBe(V1);
     });
 
@@ -302,7 +302,7 @@ describe("push", () => {
     it("422 idempotency_mismatch: nothing pushed, says to run push again", async () => {
       put({ "a.txt": "a" });
       await startPush({ post: [{ status: 422, json: { code: "idempotency_mismatch", message: "Another request used this key." } }] });
-      await expect(push(["app"], testContext(tmp, api!.host).ctx)).rejects.toThrow("Nothing was pushed; run kliezer push again");
+      await expect(push(["app"], testContext(tmp, api!.host).ctx)).rejects.toThrow("Nothing was pushed; run kli push again");
       expect(base()).toBe(V1);
     });
 
@@ -363,7 +363,7 @@ describe("push", () => {
 
       await api!.close();
       await startPush({ polls: [failed({ code: "stale_base", message: "The project has a newer version.", head: V2 })] });
-      await expect(push(["app"], testContext(tmp, api!.host).ctx)).rejects.toThrow("run kliezer pull p_1");
+      await expect(push(["app"], testContext(tmp, api!.host).ctx)).rejects.toThrow("run kli pull p_1");
       expect(base()).toBe(V1);
     });
   });
