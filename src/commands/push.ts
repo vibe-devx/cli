@@ -13,7 +13,7 @@ import { readProjectFile, writeProjectFile } from "../project-file.js";
 import type { Push } from "../sdk.js";
 import { LIMITS, readTreeFile, TreeError, walkTree } from "../tree.js";
 
-const USAGE = "usage: kliezer push [dir]";
+const USAGE = "usage: kli push [dir]";
 /** How often the push's state is read, and for how long before the CLI stops waiting. */
 export const POLL_MS = 2000;
 export const POLL_LIMIT_MS = 30 * 60 * 1000;
@@ -26,7 +26,7 @@ export async function push(args: string[], ctx: Context): Promise<void> {
   if (args.length > 1 || args.some((a) => a.startsWith("-"))) throw new Error(USAGE);
   const root = resolve(ctx.cwd, args[0] ?? ".");
   const pf = readProjectFile(root);
-  if (!pf) throw new TreeError(`${root} is not a pulled project (no .kliezer/project.json): run kliezer pull <project> first`);
+  if (!pf) throw new TreeError(`${root} is not a pulled project (no .kliezer/project.json): run kli pull <project> first`);
   const { client } = signedIn(ctx);
   assertSameHost(client.host, pf.host);
   const sleep = ctx.sleep ?? sleepReal;
@@ -105,7 +105,7 @@ function explain(code: string, message: string, f: Record<string, unknown>, proj
   const head = `${printable(message)} (${printable(code)})`;
   switch (code) {
     case "stale_base":
-      return `${head}. The project has a newer version (${short(f.head)}) than this folder: run kliezer pull ${project} to take it (it writes over the files that version has; keep your changes elsewhere first), then push again.`;
+      return `${head}. The project has a newer version (${short(f.head)}) than this folder: run kli pull ${project} to take it (it writes over the files that version has; keep your changes elsewhere first), then push again.`;
     case "checks_failed": {
       const checks = Array.isArray(f.checks) ? (f.checks as Array<{ name?: unknown; ok?: unknown; output?: unknown }>) : [];
       const lines = checks.map((c) => {
@@ -128,7 +128,7 @@ function explain(code: string, message: string, f: Record<string, unknown>, proj
     case "busy":
       return `${head}. A turn, a restore, a merge or another push holds the project: wait for it, then push again.`;
     case "idempotency_mismatch":
-      return `${head}. Nothing was pushed; run kliezer push again.`;
+      return `${head}. Nothing was pushed; run kli push again.`;
     case "interrupted":
     case "activation_lost":
     case "not_activated":

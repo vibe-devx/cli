@@ -10,14 +10,14 @@ Node 20 or later.
 npm install -g @kliezer/cli
 ```
 
-Or run it without installing: `npx @kliezer/cli <command>`.
+Or run it without installing: `npx -p @kliezer/cli kli <command>` (the package has two commands, so npx needs the name).
 
 ## Sign in
 
 Get a workspace API key from KliEzer, then:
 
 ```bash
-kliezer login
+kli login
 ```
 
 `login` asks for the key (the input is hidden), checks it and stores it in `~/.config/kliezer/credentials.json`, readable
@@ -25,15 +25,17 @@ by you only. In CI, set `KLIEZER_API_KEY` instead; it wins over the stored key. 
 
 ## Commands
 
+The command is `kli`; `kliezer` is the same command under its long name.
+
 | Command | What it does |
 |---|---|
-| `kliezer login [--host <url>]` | Sign in with a workspace key (or `KLIEZER_API_KEY`) |
-| `kliezer logout` | Remove the stored key |
-| `kliezer whoami` | The workspace, your role, and the key's prefix and expiry |
-| `kliezer projects` | The workspace's projects |
-| `kliezer pull <project> [dir]` | Write the project's files into `dir` (`--force`: into a folder that is not empty) |
-| `kliezer push [dir]` | Push the pulled folder's files as a new version; prints the version and the preview link |
-| `kliezer dev [<project> [dir]]` | Run the app locally on the project's backend (pulls it first if needed) |
+| `kli login [--host <url>]` | Sign in with a workspace key (or `KLIEZER_API_KEY`) |
+| `kli logout` | Remove the stored key |
+| `kli whoami` | The workspace, your role, and the key's prefix and expiry |
+| `kli projects` | The workspace's projects |
+| `kli pull <project> [dir]` | Write the project's files into `dir` (`--force`: into a folder that is not empty) |
+| `kli push [dir]` | Push the pulled folder's files as a new version; prints the version and the preview link |
+| `kli dev [<project> [dir]]` | Run the app locally on the project's backend (pulls it first if needed) |
 
 `--debug` prints the stack of an error; `--version` prints the version; `--help` the list above.
 

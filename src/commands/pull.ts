@@ -5,7 +5,7 @@ import { notTheApi } from "../client.js";
 import { signedIn, type Context } from "../context.js";
 import { folderName, pullProject } from "../pull-project.js";
 
-const USAGE = "usage: kliezer pull <project> [dir] [--force]";
+const USAGE = "usage: kli pull <project> [dir] [--force]";
 
 export async function pull(args: string[], ctx: Context): Promise<void> {
   const force = args.includes("--force");

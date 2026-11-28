@@ -13,7 +13,7 @@ import { readProjectFile, type ProjectFile } from "../project-file.js";
 import { folderName, pullProject } from "../pull-project.js";
 import { TreeError } from "../tree.js";
 
-const USAGE = "usage: kliezer dev [<project> [dir]]";
+const USAGE = "usage: kli dev [<project> [dir]]";
 /** The one origin `local_dev` allows (D8). */
 export const DEV_PORT = 5173;
 const DEV_ORIGIN = `http://localhost:${DEV_PORT}`;
@@ -61,7 +61,7 @@ export async function dev(args: string[], ctx: Context): Promise<void> {
   if (args.length === 0) {
     root = ctx.cwd;
     pf = readProjectFile(root);
-    if (!pf) throw new TreeError(`${root} is not a pulled project (no .kliezer/project.json): run kliezer dev <project> to pull it and run it`);
+    if (!pf) throw new TreeError(`${root} is not a pulled project (no .kliezer/project.json): run kli dev <project> to pull it and run it`);
   } else {
     project = await sdk.getProject({ id: args[0]! });
     if (typeof project?.id !== "string" || typeof project.name !== "string") throw notTheApi(client.host, `/projects/${args[0]}`);
@@ -96,7 +96,7 @@ export async function dev(args: string[], ctx: Context): Promise<void> {
     const workspace = printable(me.workspace.name ?? me.workspace.id);
     ctx.out(
       `Your key's role is ${printable(me.role)}: only an Admin can allow local development. If it is off, the app's backend refuses ${DEV_ORIGIN}: ` +
-        `ask an Admin of ${workspace} to turn on "Local development" in the project's settings (${editor}), or to run kliezer dev once with an Admin key.\n`,
+        `ask an Admin of ${workspace} to turn on "Local development" in the project's settings (${editor}), or to run kli dev once with an Admin key.\n`,
     );
   }
 

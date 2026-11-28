@@ -67,7 +67,7 @@ describe("login", () => {
     api = await startFakeApi(KEY, {});
     const run = await kliezer(["login", "--host", api.host, "--debug"], { input: `${wrong}\n` });
     expect(run.status).toBe(1);
-    expect(run.stderr).toContain("kliezer: Invalid credential. (credential_invalid)");
+    expect(run.stderr).toContain("kli: Invalid credential. (credential_invalid)");
     expect(run.stderr).not.toContain(wrong);
     expect(existsSync(credFile())).toBe(false);
   });
@@ -80,7 +80,7 @@ describe("login", () => {
     api = await startFakeApi(KEY, { getMe: () => ({ json: body, raw: true }) });
     const run = await kliezer(["login", "--host", api.host], { input: `${KEY}\n` });
     expect(run.status).toBe(1);
-    expect(run.stderr).toBe(`kliezer: ${api.host} answered GET /api/v1/me with JSON that is not the API's: the key was not saved\n`);
+    expect(run.stderr).toBe(`kli: ${api.host} answered GET /api/v1/me with JSON that is not the API's: the key was not saved\n`);
     neverShowsKey(run);
     expect(existsSync(credFile())).toBe(false);
   });
@@ -119,7 +119,7 @@ describe("whoami and logout", () => {
 
     const after = await kliezer(["whoami"]);
     expect(after.status).toBe(1);
-    expect(after.stderr).toBe("kliezer: not signed in: run kliezer login, or set KLIEZER_API_KEY\n");
+    expect(after.stderr).toBe("kli: not signed in: run kli login, or set KLIEZER_API_KEY\n");
   });
 });
 
@@ -163,7 +163,7 @@ describe("projects", () => {
     api = await startFakeApi(KEY, { listProjects: () => ({ json: { items: [] }, raw: true }) });
     const run = await kliezer(["projects"], { env: { KLIEZER_API_KEY: KEY, KLIEZER_HOST: api.host } });
     expect(run.status).toBe(1);
-    expect(run.stderr).toBe(`kliezer: ${api.host} answered GET /api/v1/projects with JSON that is not the API's\n`);
+    expect(run.stderr).toBe(`kli: ${api.host} answered GET /api/v1/projects with JSON that is not the API's\n`);
   });
 
   it("masks a key given as an unknown command", async () => {
@@ -184,7 +184,7 @@ describe("projects", () => {
     });
     const run = await kliezer(["projects"], { env: { KLIEZER_API_KEY: KEY, KLIEZER_HOST: api.host } });
     expect(run.status).toBe(1);
-    expect(run.stderr).toBe(`kliezer: Accept the current Terms. (terms_required). Accept the current Terms in the editor at ${api.host}, then try again.\n`);
+    expect(run.stderr).toBe(`kli: Accept the current Terms. (terms_required). Accept the current Terms in the editor at ${api.host}, then try again.\n`);
   });
 });
 
@@ -198,10 +198,10 @@ it("the fake refuses an answer that does not fit the document", async () => {
 it("C28-F4-CL-3: the bin runs pull and push (push in a folder that is not a pulled project says so, sending nothing)", async () => {
   api = await startFakeApi(KEY, {});
   const help = await kliezer(["--help"]);
-  expect(help.stdout).toContain("kliezer pull <project> [dir]");
-  expect(help.stdout).toContain("kliezer push [dir]");
+  expect(help.stdout).toContain("kli pull <project> [dir]");
+  expect(help.stdout).toContain("kli push [dir]");
   const run = await kliezer(["push"], { env: { KLIEZER_API_KEY: KEY, KLIEZER_HOST: api.host } });
   expect(run.status).toBe(1);
-  expect(run.stderr).toBe(`kliezer: ${realpathSync(home)} is not a pulled project (no .kliezer/project.json): run kliezer pull <project> first\n`);
+  expect(run.stderr).toBe(`kli: ${realpathSync(home)} is not a pulled project (no .kliezer/project.json): run kli pull <project> first\n`);
   expect(api.seen).toEqual([]);
 });

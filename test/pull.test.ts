@@ -220,7 +220,7 @@ describe("pull", () => {
   });
 
   it("refuses a usage it does not know", async () => {
-    await expect(pull([], testContext(tmp, "http://127.0.0.1:1").ctx)).rejects.toThrow("usage: kliezer pull");
-    await expect(pull(["p_1", "--fast"], testContext(tmp, "http://127.0.0.1:1").ctx)).rejects.toThrow("usage: kliezer pull");
+    await expect(pull([], testContext(tmp, "http://127.0.0.1:1").ctx)).rejects.toThrow("usage: kli pull");
+    await expect(pull(["p_1", "--fast"], testContext(tmp, "http://127.0.0.1:1").ctx)).rejects.toThrow("usage: kli pull");
   });
 });

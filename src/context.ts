@@ -94,6 +94,6 @@ export function defaultContext(readSecret: Context["readSecret"]): Context {
 /** The signed-in client: `KLIEZER_API_KEY` or the stored key, on the host it belongs to. */
 export function signedIn(ctx: Context): { client: Client; creds: Resolved } {
   const creds = resolveCredentials(ctx.env, ctx.configDir);
-  if (!creds) throw new CredentialsError("not signed in: run kliezer login, or set KLIEZER_API_KEY");
+  if (!creds) throw new CredentialsError("not signed in: run kli login, or set KLIEZER_API_KEY");
   return { client: createClient({ host: creds.host, key: creds.key, fetch: ctx.fetch, sleep: ctx.sleep }), creds };
 }

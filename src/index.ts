@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// The `kliezer` bin (C28 D9): one command per file in `src/commands/`. An error prints one line (`--debug` adds the
+// The `kli` bin (also installed as `kliezer`) (C28 D9): one command per file in `src/commands/`. An error prints one line (`--debug` adds the
 // stack); both pass through `maskKeys`, so a key never reaches the terminal.
 import { readFileSync } from "node:fs";
 import { describeError, maskKeys } from "./client.js";
@@ -16,15 +16,15 @@ const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url),
 
 const commands: Record<string, (args: string[], ctx: Context) => Promise<void>> = { login, logout, whoami, projects, pull, push, dev };
 
-const USAGE = `kliezer ${pkg.version}
+const USAGE = `kli ${pkg.version}
 
-  kliezer login [--host <url>]  sign in with a workspace key (or KLIEZER_API_KEY)
-  kliezer logout                remove the stored key
-  kliezer whoami                the workspace, role and key in use
-  kliezer projects              the workspace's projects
-  kliezer pull <project> [dir]  write the project's files into dir (--force: into a folder that is not empty)
-  kliezer push [dir]            push the pulled folder's files as a new version
-  kliezer dev [<project> [dir]] run the app locally on the project's backend (pulls it first if needed)
+  kli login [--host <url>]  sign in with a workspace key (or KLIEZER_API_KEY)
+  kli logout                remove the stored key
+  kli whoami                the workspace, role and key in use
+  kli projects              the workspace's projects
+  kli pull <project> [dir]  write the project's files into dir (--force: into a folder that is not empty)
+  kli push [dir]            push the pulled folder's files as a new version
+  kli dev [<project> [dir]] run the app locally on the project's backend (pulls it first if needed)
 
   --debug    print the stack of an error
   --version  print the version
@@ -41,13 +41,13 @@ if (arg === undefined || arg === "--version" || arg === "-v") {
 } else {
   const command = Object.hasOwn(commands, arg) ? commands[arg] : undefined;
   if (!command) {
-    process.stderr.write(`kliezer: unknown command '${maskKeys(arg)}' (kliezer --help)\n`);
+    process.stderr.write(`kli: unknown command '${maskKeys(arg)}' (kli --help)\n`);
     process.exitCode = 1;
   } else {
     try {
       await command(rest, defaultContext(readSecret));
     } catch (err) {
-      process.stderr.write(`kliezer: ${describeError(err)}\n`);
+      process.stderr.write(`kli: ${describeError(err)}\n`);
       if (debug && err instanceof Error && err.stack) process.stderr.write(`${maskKeys(err.stack)}\n`);
       process.exitCode = 1;
     }
