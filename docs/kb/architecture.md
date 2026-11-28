@@ -1,6 +1,6 @@
 ---
 summary: CLI layout — the @kliezer/cli package and its kli bin (alias kliezer) (src/index.ts, built to dist/), the commands, the client, the stored key, the SDK pinned from the platform's OpenAPI document, and the tests and CI (ci, risk-review) that hold it
-covers: [package.json, package-lock.json, tsconfig.json, tsconfig.build.json, src/, test/, contracts/, scripts/, .github/workflows/ci.yml, .github/workflows/risk-review.yml, .github/workflows/release.yml, .github/risk-paths.json, .cursor/BUGBOT.md, README.md]
+covers: [package.json, package-lock.json, tsconfig.json, tsconfig.build.json, src/, test/, contracts/, scripts/, .github/workflows/ci.yml, .github/workflows/risk-review.yml, .github/workflows/risk-review-gate.yml, .github/workflows/release.yml, .github/risk-paths.json, .cursor/BUGBOT.md, README.md]
 updated: 2026-11-28
 ---
 # CLI architecture
@@ -89,7 +89,9 @@ platform's public API, `/api/v1` (C28 D4, the credential-only mount). It is publ
   only the pinned document's routes and refuses a test answer that does not fit the route's schema.
 - `.github/workflows/ci.yml`: one job `ci` (typecheck, test on Node 22, then the built bin on Node 20) on PRs, main pushes,
   a nightly and manual runs; no label events.
-- `.github/workflows/risk-review.yml` calls the hub's reusable gate (secret `HUB_READ_TOKEN`); a PR changing a path in
+- `.github/workflows/risk-review.yml` calls `./.github/workflows/risk-review-gate.yml`, a copy of the hub's `.github/workflows/risk-review.yml`
+  kept in step by hand (cli is public, and a public repo cannot call a private repo's reusable workflow); the copy still runs the
+  hub's `scripts/risk-review.mjs`, checked out with the secret `HUB_READ_TOKEN`. A change to the hub's gate is copied here too; a PR changing a path in
   `.github/risk-paths.json` (the key's files, and since CL-3 pull, push, `tree.ts`, `archive.ts` and `project-file.ts`; since CL-4
   `pull-project.ts`; since CL-5 `dev.ts` and `scripts/release-guard.mjs`) stays red until the lead adds `lead-reviewed` for its head. Required checks on `main`: `ci` and
   `risk-review / risk-review` (branch protection is the PO's setting).
