@@ -1,6 +1,6 @@
 {
   "name": "@kliezer/cli",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "KliEzer command line: sign in with an API key, pull, push and run your apps locally.",
   "repository": {
     "type": "git",
