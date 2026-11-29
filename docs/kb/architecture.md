@@ -42,10 +42,13 @@ platform's public API, `/api/v1` (C28 D4, the credential-only mount). It is publ
   every page of the project list. Several matches are listed with their ids and nothing is done. A refusal that is not a
   404, and a 404 that is not the API's JSON, stay errors.
 - `pull <project> [dir] [--force]` (CL-3, F4 AC2; the work is `src/pull-project.ts` `pullProject`, shared with `dev`
-  since CL-4: a command imports no other command): the listing's version (the newest), text files from the file route at
-  that version, and a file the route answers `415 binary`, one over its 1 MB or one whose text is not its listed size from
-  the code zip (`src/archive.ts` `readZip`: the builder's export, under one root folder; a link entry, a bad CRC or size is
-  refused). The zip is read on every pull for the modes: a file whose zip entry is a Unix regular file with an executable
+  since CL-4: a command imports no other command): the listing's version (the newest), its files from the code zip at that
+  version (`src/archive.ts` `readZip`: the builder's export, under one root folder; a link entry, a bad CRC or size is
+  refused), so a pull is a few requests however many files there are (CL-g2; one request a file ran into the key's 120 a
+  minute). From the file route: the root files the export writes itself or may rewrite (`exportWrites`: `package.json`,
+  `.env*`, `.npmrc`, `EXPORT.md`; the builder's `apps/api/src/export.ts`: a change to what it rewrites is a change here),
+  and any file the zip lacks or holds at another size; one neither can give refuses the pull. The zip also gives the modes:
+  a file whose zip entry is a Unix regular file with an executable
   bit (`zipExecutables`, the central directory only) is written 0755, every other 0644, set with `fchmod` so a file that
   exists gets the head's mode too (CL-4). Every path is checked first (`src/tree.ts` `badPath`: relative, no `..`, backslash, NUL, `.kliezer/` or `.git/` in any case,
   no name twice in any case), everything is read before anything is written, every folder on the way is `lstat`-checked and

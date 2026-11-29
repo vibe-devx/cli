@@ -41,8 +41,8 @@ The command is `kli`; `kliezer` is the same command under its long name.
 (`kli pull "Shelf one"`). If several projects have the name, `kli` lists their ids and does nothing else. A personal
 workspace has no name of its own: `login` and `whoami` call it Personal.
 
-On a terminal `pull` shows how far it is, and says when it waits for the API's rate limit (a project with many files can
-take a few minutes). Piped or in CI it prints only the result.
+On a terminal `pull` shows how far it is, and says when it waits for the API's rate limit. Piped or in CI it prints
+only the result.
 
 `--debug` prints the stack of an error; `--version` prints the version; `--help` the list above.
 

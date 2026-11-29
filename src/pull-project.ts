@@ -1,9 +1,9 @@
 // The pull itself (C28-F4-CL-3, moved here in C28-F4-CL-4 so `pull` and `dev` share it; a command imports no other
-// command): writes the head version's files into `root` and `.kliezer/project.json`. Text files come from the file
-// route; a file the route calls binary (415), one over its 1 MB, or one whose text is not its listed size comes from the
-// code zip, all at the one version the listing named; each file's executable bit is the zip's (the zip is always read
-// for it). Every path is checked before anything is written (`tree.ts`); a folder that is not empty and not this
-// project is refused unless `force`. Files of the folder the version does not have are left as they are.
+// command): writes the head version's files into `root` and `.kliezer/project.json`. The files come from the code zip, at
+// the one version the listing named, with their executable bits (C28-F4-CL-g2: a request a file ran into the API's rate
+// limit). The file route gives what the zip cannot: the root files the export writes or rewrites, and any file the zip
+// lacks or holds at another size. Every path is checked before anything is written (`tree.ts`); a folder that is not
+// empty and not this project is refused unless `force`. Files of the folder the version does not have are left as they are.
 import { lstatSync, mkdirSync, readdirSync } from "node:fs";
 import { readZip, zipExecutables, ZipError } from "./archive.js";
 import { ApiError, notTheApi, printable, type Client } from "./client.js";
@@ -16,6 +16,10 @@ import { badPath, TreeError, writeInside } from "./tree.js";
 const TEXT_MAX = 1024 * 1024;
 /** No single file of a version is taken larger than this from the zip. */
 const ZIP_ENTRY_MAX = 64 * 1024 * 1024;
+
+/** A root file the builder's export writes itself (`.env*`, `.npmrc`, `EXPORT.md`) or may rewrite (`package.json`, to add
+ * font dependencies): the zip's is not the version's (the builder's `apps/api/src/export.ts`). */
+const exportWrites = (path: string) => /^(package\.json|\.env(\.[^/]*)?|\.npmrc|EXPORT\.md)$/.test(path);
 
 /** The folder a pull writes into when no `dir` is given (`pull`'s and `dev`'s). */
 export function folderName(name: string, id: string): string {
@@ -81,49 +85,45 @@ async function pullInto(
     seen.add(f.path.toLowerCase());
   }
 
-  // Read everything first, then write: a refusal half way leaves the folder as it was.
+  // Read everything first, then write: a refusal half way leaves the folder as it was. The code zip first: one request
+  // for the files' bytes and their modes (the listing has none; the zip's external attributes keep a 100755 file's bit).
   const files = new Map<string, Uint8Array>();
-  const fromZip: string[] = [];
-  for (const [i, f] of listing.files.entries()) {
-    ctx.status?.(`Pulling: file ${i + 1} of ${listing.files.length}…`);
-    if (f.size > TEXT_MAX) {
-      fromZip.push(f.path);
-      continue;
-    }
-    try {
-      const text = await sdk.getFile({ id: project.id, path: f.path, version });
-      const data = Buffer.from(text, "utf8");
-      if (data.length === f.size) files.set(f.path, data);
-      else fromZip.push(f.path);
-    } catch (err) {
-      if (err instanceof ApiError && err.status === 415) fromZip.push(f.path);
-      else throw err;
-    }
-  }
-  // The zip always: the listing has no modes, and its external attributes keep a 100755 file's executable bit.
   const executable = new Set<string>();
   let zip: Uint8Array | undefined;
   if (listing.files.length > 0) {
-    const want = new Set(fromZip);
-    ctx.status?.("Pulling: downloading the code zip…");
+    const sizes = new Map<string, number>(listing.files.map((f) => [f.path, f.size]));
+    const want = new Set([...sizes.keys()].filter((p) => !exportWrites(p)));
+    ctx.status?.(`Pulling ${listing.files.length} files: downloading the code zip…`);
     zip = await sdk.downloadCode({ id: project.id, version });
     // The zip puts every file under one root folder (`<app>-<version>/`); the rest of the name is the file's path.
     const below = (p: string) => p.slice(p.indexOf("/") + 1);
     let got;
     try {
       for (const p of zipExecutables(zip)) if (p.includes("/")) executable.add(below(p));
-      got = want.size ? readZip(zip, (p) => p.includes("/") && want.has(below(p)), ZIP_ENTRY_MAX) : [];
+      got = readZip(zip, (p) => p.includes("/") && want.has(below(p)), ZIP_ENTRY_MAX);
     } catch (err) {
       if (err instanceof ZipError) throw new TreeError(`the code zip was refused: ${printable(err.message)}; nothing was written`);
       throw err;
     }
-    for (const e of got) {
-      const sized = listing.files.find((f) => f.path === below(e.path));
-      if (sized && e.data.length !== sized.size) throw new TreeError(`${printable(below(e.path))} in the zip is not its listed size; nothing was written`);
-      files.set(below(e.path), e.data);
+    for (const e of got) if (e.data.length === sizes.get(below(e.path))) files.set(below(e.path), e.data);
+  }
+  // The file route, one request a file, for the rest: what the export writes itself, and any file the zip lacks or holds
+  // at another size.
+  const rest = listing.files.filter((f) => !files.has(f.path));
+  for (const [i, f] of rest.entries()) {
+    ctx.status?.(`Pulling: file ${listing.files.length - rest.length + i + 1} of ${listing.files.length}…`);
+    if (f.size > TEXT_MAX) continue;
+    try {
+      const data = Buffer.from(await sdk.getFile({ id: project.id, path: f.path, version }), "utf8");
+      if (data.length === f.size) files.set(f.path, data);
+    } catch (err) {
+      if (!(err instanceof ApiError && err.status === 415)) throw err;
     }
-    const missing = fromZip.filter((p) => !files.has(p));
-    if (missing.length) throw new TreeError(`the code zip lacks ${missing.slice(0, 5).map((p) => printable(p)).join(", ")}; nothing was written`);
+  }
+  const missing = listing.files.filter((f) => !files.has(f.path));
+  if (missing.length) {
+    const names = missing.slice(0, 5).map((f) => printable(f.path)).join(", ");
+    throw new TreeError(`the code zip lacks ${names} (or has another size of it) and the file route cannot give it; nothing was written`);
   }
 
   ctx.status?.(`Pulling: writing ${listing.files.length} files…`);

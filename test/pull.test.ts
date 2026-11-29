@@ -1,6 +1,6 @@
-// `kliezer pull` (C28-F4-CL-3; hub C28 F4 AC2 and the pulled-path abuse cases) against the fake API: text files from the
-// file route, binary and large ones from the code zip, all at the listing's version; a hostile path, a link in the
-// destination or in the zip, and a folder that is another project's are refused with nothing written.
+// `kliezer pull` (C28-F4-CL-3; hub C28 F4 AC2 and the pulled-path abuse cases) against the fake API: the files from the
+// code zip (the export's own and rewritten ones from the file route), all at the listing's version; a hostile path, a
+// link in the destination or in the zip, and a folder that is another project's are refused with nothing written.
 import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -27,7 +27,7 @@ afterEach(async () => {
 const routes = () => api!.seen.map((s) => `${s.method} ${decodeURIComponent(s.url)}`);
 
 describe("pull", () => {
-  it("AC2: writes text files from the file route, binary ones from the zip, and .kliezer/project.json, all at the listing's version", async () => {
+  it("AC2: writes the version's text and binary files and .kliezer/project.json, all at the listing's version, from the code zip", async () => {
     api = await startProject(state({ "index.html": "<html>é</html>\n", "src/App.jsx": "export default 1;\n", "public/logo.png": PNG }, ["public/logo.png"]));
     const t = testContext(tmp, api.host);
     await pull(["p_1"], t.ctx);
@@ -42,14 +42,60 @@ describe("pull", () => {
     expect(routes()).toEqual([
       "GET /api/v1/projects/p_1",
       "GET /api/v1/projects/p_1/files",
-      `GET /api/v1/projects/p_1/file?path=index.html&version=${V1}`,
-      `GET /api/v1/projects/p_1/file?path=src/App.jsx&version=${V1}`,
-      `GET /api/v1/projects/p_1/file?path=public/logo.png&version=${V1}`,
       `GET /api/v1/projects/p_1/code.zip?version=${V1}`,
     ]);
   });
 
-  it("takes a text file over the route's 1 MB from the zip, never the cut text", async () => {
+  describe("C28-F4-CL-g2: one request for the files, not one a file (the API takes 120 a minute)", () => {
+    it("150 files take three requests", async () => {
+      const files = Object.fromEntries(Array.from({ length: 150 }, (_, i) => [`src/f${i}.js`, `export default ${i};\n`]));
+      api = await startProject(state(files));
+      await pull(["p_1", "out"], testContext(tmp, api.host).ctx);
+      expect(readFileSync(join(tmp, "out/src/f149.js"), "utf8")).toBe("export default 149;\n");
+      expect(routes()).toHaveLength(3);
+    });
+
+    it("the files the export writes or may rewrite are the version's, from the file route", async () => {
+      const mine = { "package.json": '{"dependencies":{}}', ".npmrc": "save-exact=true\n", "EXPORT.md": "mine\n", ".env.example": "A=\n", "src/a.js": "a" };
+      const s = state(mine);
+      const root = "p_1-1111111";
+      // The export adds a font dependency to package.json and writes its own .npmrc, EXPORT.md and .env.
+      s.zip = [
+        { path: `${root}/package.json`, data: '{"dependencies":{"@fontsource/inter":"5"}}' },
+        { path: `${root}/.npmrc`, data: "legacy-peer-deps=true\n" },
+        { path: `${root}/EXPORT.md`, data: "theirs\n" },
+        { path: `${root}/src/a.js`, data: "a" },
+      ];
+      api = await startProject(s);
+      await pull(["p_1", "out"], testContext(tmp, api.host).ctx);
+      for (const [path, text] of Object.entries(mine)) expect(readFileSync(join(tmp, "out", path), "utf8")).toBe(text);
+      expect(routes().filter((r) => r.includes("/file?")).map((r) => /path=([^&]+)/.exec(r)![1])).toEqual(["package.json", ".npmrc", "EXPORT.md", ".env.example"]);
+    });
+
+    it("a package.json the export rewrote to the same size is still the version's", async () => {
+      const s = state({ "package.json": '{"a":1}' });
+      s.zip = [{ path: "p_1-1111111/package.json", data: '{"b":2}' }];
+      api = await startProject(s);
+      await pull(["p_1", "out"], testContext(tmp, api.host).ctx);
+      expect(readFileSync(join(tmp, "out/package.json"), "utf8")).toBe('{"a":1}');
+    });
+
+    it("a text file the zip holds at another size is read from the file route; a binary one is refused", async () => {
+      const s = state({ "a.txt": "right" });
+      s.zip = [{ path: "p_1-1111111/a.txt", data: "not right" }];
+      api = await startProject(s);
+      await pull(["p_1", "out"], testContext(tmp, api.host).ctx);
+      expect(readFileSync(join(tmp, "out/a.txt"), "utf8")).toBe("right");
+      await api.close();
+      const b = state({ "logo.png": PNG }, ["logo.png"]);
+      b.zip = [{ path: "p_1-1111111/logo.png", data: "short" }];
+      api = await startProject(b);
+      await expect(pull(["p_1", "out2"], testContext(tmp, api.host).ctx)).rejects.toThrow(/lacks logo.png.*nothing was written/);
+      expect(existsSync(join(tmp, "out2"))).toBe(false);
+    });
+  });
+
+  it("takes a file over the file route's 1 MB from the zip, never the cut text", async () => {
     const big = "x".repeat(1024 * 1024 + 10);
     api = await startProject(state({ "big.txt": big }));
     await pull(["p_1", "out"], testContext(tmp, api.host).ctx);
@@ -57,7 +103,7 @@ describe("pull", () => {
     expect(routes()).toContain(`GET /api/v1/projects/p_1/code.zip?version=${V1}`);
   });
 
-  it("a text route answer that is not the listed size (not UTF-8) comes from the zip", async () => {
+  it("a file that is not UTF-8 keeps its bytes", async () => {
     api = await startProject(state({ "latin1.txt": Buffer.from([0x63, 0x61, 0x66, 0xe9]) }));
     await pull(["p_1", "out"], testContext(tmp, api.host).ctx);
     expect(readFileSync(join(tmp, "out/latin1.txt"))).toEqual(Buffer.from([0x63, 0x61, 0x66, 0xe9]));
@@ -306,16 +352,15 @@ describe("pull", () => {
     };
 
     it("on a terminal counts the files, names the zip and the writing, and clears the line before the result", async () => {
-      api = await startProject(state({ "a.txt": "1", "b.txt": "2", "logo.png": PNG }, ["logo.png"]));
+      api = await startProject(state({ "a.txt": "1", "package.json": "{}", ".env.example": "A=\n", "logo.png": PNG }, ["logo.png"]));
       const { t, events } = watched();
       await pull(["p_1", "out"], t.ctx);
-      expect(events.slice(0, 6)).toEqual([
+      expect(events.slice(0, 5)).toEqual([
         "status:Pulling: listing the files…",
-        "status:Pulling: file 1 of 3…",
-        "status:Pulling: file 2 of 3…",
-        "status:Pulling: file 3 of 3…",
-        "status:Pulling: downloading the code zip…",
-        "status:Pulling: writing 3 files…",
+        "status:Pulling 4 files: downloading the code zip…",
+        "status:Pulling: file 3 of 4…",
+        "status:Pulling: file 4 of 4…",
+        "status:Pulling: writing 4 files…",
       ]);
       const result = events.findIndex((e) => e.startsWith("out:Pulled"));
       expect(events[result - 1]).toBe("status:");
@@ -324,10 +369,10 @@ describe("pull", () => {
 
     it("says it is waiting while the API's rate limit holds a request, then goes on", async () => {
       let limited = true;
-      const s = state({ "a.txt": "1" });
+      const s = state({ "package.json": "{}" });
       api = await startProject(s, {
         getFile: () => {
-          if (!limited) return { text: "1" };
+          if (!limited) return { text: "{}" };
           limited = false;
           return { status: 429, json: { code: "rate_limited", message: "Too many requests." }, headers: { "retry-after": "60" } };
         },
@@ -338,7 +383,7 @@ describe("pull", () => {
       expect(wait).toBeGreaterThan(events.indexOf("status:Pulling: file 1 of 1…"));
       expect(events[wait + 1]).toBe("status:");
       expect(t.sleeps).toEqual([60_000]);
-      expect(readFileSync(join(tmp, "out/a.txt"), "utf8")).toBe("1");
+      expect(readFileSync(join(tmp, "out/package.json"), "utf8")).toBe("{}");
     });
 
     it("clears the line when the pull fails", async () => {
