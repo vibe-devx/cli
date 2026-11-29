@@ -45,8 +45,9 @@ platform's public API, `/api/v1` (C28 D4, the credential-only mount). It is publ
   since CL-4: a command imports no other command): the listing's version (the newest), its files from the code zip at that
   version (`src/archive.ts` `readZip`: the builder's export, under one root folder; a link entry, a bad CRC or size is
   refused), so a pull is a few requests however many files there are (CL-g2; one request a file ran into the key's 120 a
-  minute). From the file route: the root files the export writes itself or may rewrite (`exportWrites`: `package.json`,
-  `.env*`, `.npmrc`, `EXPORT.md`; the builder's `apps/api/src/export.ts`: a change to what it rewrites is a change here),
+  minute). From the file route: the root files up to 1 MB that the export writes itself or may rewrite (`exportWrites`:
+  `package.json`, `.env*`, `.npmrc`, `EXPORT.md`; the builder's `apps/api/src/export.ts`: a change to what it rewrites is
+  a change here),
   and any file the zip lacks or holds at another size; one neither can give refuses the pull. The zip also gives the modes:
   a file whose zip entry is a Unix regular file with an executable
   bit (`zipExecutables`, the central directory only) is written 0755, every other 0644, set with `fchmod` so a file that

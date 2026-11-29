@@ -80,6 +80,13 @@ describe("pull", () => {
       expect(readFileSync(join(tmp, "out/package.json"), "utf8")).toBe('{"a":1}');
     });
 
+    it("Codex P3: a package.json over the file route's 1 MB comes from the zip at its listed size", async () => {
+      const big = `{"description":"${"x".repeat(1024 * 1024)}"}`;
+      api = await startProject(state({ "package.json": big }));
+      await pull(["p_1", "out"], testContext(tmp, api.host).ctx);
+      expect(readFileSync(join(tmp, "out/package.json"), "utf8")).toBe(big);
+    });
+
     it("a text file the zip holds at another size is read from the file route; a binary one is refused", async () => {
       const s = state({ "a.txt": "right" });
       s.zip = [{ path: "p_1-1111111/a.txt", data: "not right" }];

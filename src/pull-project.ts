@@ -92,7 +92,8 @@ async function pullInto(
   let zip: Uint8Array | undefined;
   if (listing.files.length > 0) {
     const sizes = new Map<string, number>(listing.files.map((f) => [f.path, f.size]));
-    const want = new Set([...sizes.keys()].filter((p) => !exportWrites(p)));
+    // Over 1 MB the zip is the only source, so an export-written name is taken there too, at its listed size.
+    const want = new Set(listing.files.filter((f) => f.size > TEXT_MAX || !exportWrites(f.path)).map((f) => f.path));
     ctx.status?.(`Pulling ${listing.files.length} files: downloading the code zip…`);
     zip = await sdk.downloadCode({ id: project.id, version });
     // The zip puts every file under one root folder (`<app>-<version>/`); the rest of the name is the file's path.
