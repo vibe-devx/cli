@@ -1,13 +1,14 @@
-// `kliezer pull` (C28-F4-CL-3; hub C28 F4 AC2 and the pulled-path abuse cases) against the fake API: text files from the
-// file route, binary and large ones from the code zip, all at the listing's version; a hostile path, a link in the
-// destination or in the zip, and a folder that is another project's are refused with nothing written.
+// `kliezer pull` (C28-F4-CL-3; hub C28 F4 AC2 and the pulled-path abuse cases) against the fake API: the files from the
+// code zip (the export's own and rewritten ones from the file route), all at the listing's version; a hostile path, a
+// link in the destination or in the zip, and a folder that is another project's are refused with nothing written.
 import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { pull } from "../src/commands/pull.js";
-import { writeProjectFile } from "../src/project-file.js";
-import { testContext, type FakeApi } from "./fake-api.js";
+import { statusLine } from "../src/context.js";
+import { readProjectFile, writeProjectFile } from "../src/project-file.js";
+import { project, testContext, type FakeApi } from "./fake-api.js";
 import { startProject, state, V1 } from "./fake-project.js";
 
 let tmp: string;
@@ -26,7 +27,7 @@ afterEach(async () => {
 const routes = () => api!.seen.map((s) => `${s.method} ${decodeURIComponent(s.url)}`);
 
 describe("pull", () => {
-  it("AC2: writes text files from the file route, binary ones from the zip, and .kliezer/project.json, all at the listing's version", async () => {
+  it("AC2: writes the version's text and binary files and .kliezer/project.json, all at the listing's version, from the code zip", async () => {
     api = await startProject(state({ "index.html": "<html>é</html>\n", "src/App.jsx": "export default 1;\n", "public/logo.png": PNG }, ["public/logo.png"]));
     const t = testContext(tmp, api.host);
     await pull(["p_1"], t.ctx);
@@ -41,14 +42,67 @@ describe("pull", () => {
     expect(routes()).toEqual([
       "GET /api/v1/projects/p_1",
       "GET /api/v1/projects/p_1/files",
-      `GET /api/v1/projects/p_1/file?path=index.html&version=${V1}`,
-      `GET /api/v1/projects/p_1/file?path=src/App.jsx&version=${V1}`,
-      `GET /api/v1/projects/p_1/file?path=public/logo.png&version=${V1}`,
       `GET /api/v1/projects/p_1/code.zip?version=${V1}`,
     ]);
   });
 
-  it("takes a text file over the route's 1 MB from the zip, never the cut text", async () => {
+  describe("C28-F4-CL-g2: one request for the files, not one a file (the API takes 120 a minute)", () => {
+    it("150 files take three requests", async () => {
+      const files = Object.fromEntries(Array.from({ length: 150 }, (_, i) => [`src/f${i}.js`, `export default ${i};\n`]));
+      api = await startProject(state(files));
+      await pull(["p_1", "out"], testContext(tmp, api.host).ctx);
+      expect(readFileSync(join(tmp, "out/src/f149.js"), "utf8")).toBe("export default 149;\n");
+      expect(routes()).toHaveLength(3);
+    });
+
+    it("the files the export writes or may rewrite are the version's, from the file route", async () => {
+      const mine = { "package.json": '{"dependencies":{}}', ".npmrc": "save-exact=true\n", "EXPORT.md": "mine\n", ".env.example": "A=\n", "src/a.js": "a" };
+      const s = state(mine);
+      const root = "p_1-1111111";
+      // The export adds a font dependency to package.json and writes its own .npmrc, EXPORT.md and .env.
+      s.zip = [
+        { path: `${root}/package.json`, data: '{"dependencies":{"@fontsource/inter":"5"}}' },
+        { path: `${root}/.npmrc`, data: "legacy-peer-deps=true\n" },
+        { path: `${root}/EXPORT.md`, data: "theirs\n" },
+        { path: `${root}/src/a.js`, data: "a" },
+      ];
+      api = await startProject(s);
+      await pull(["p_1", "out"], testContext(tmp, api.host).ctx);
+      for (const [path, text] of Object.entries(mine)) expect(readFileSync(join(tmp, "out", path), "utf8")).toBe(text);
+      expect(routes().filter((r) => r.includes("/file?")).map((r) => /path=([^&]+)/.exec(r)![1])).toEqual(["package.json", ".npmrc", "EXPORT.md", ".env.example"]);
+    });
+
+    it("a package.json the export rewrote to the same size is still the version's", async () => {
+      const s = state({ "package.json": '{"a":1}' });
+      s.zip = [{ path: "p_1-1111111/package.json", data: '{"b":2}' }];
+      api = await startProject(s);
+      await pull(["p_1", "out"], testContext(tmp, api.host).ctx);
+      expect(readFileSync(join(tmp, "out/package.json"), "utf8")).toBe('{"a":1}');
+    });
+
+    it("Codex P3: a package.json over the file route's 1 MB comes from the zip at its listed size", async () => {
+      const big = `{"description":"${"x".repeat(1024 * 1024)}"}`;
+      api = await startProject(state({ "package.json": big }));
+      await pull(["p_1", "out"], testContext(tmp, api.host).ctx);
+      expect(readFileSync(join(tmp, "out/package.json"), "utf8")).toBe(big);
+    });
+
+    it("a text file the zip holds at another size is read from the file route; a binary one is refused", async () => {
+      const s = state({ "a.txt": "right" });
+      s.zip = [{ path: "p_1-1111111/a.txt", data: "not right" }];
+      api = await startProject(s);
+      await pull(["p_1", "out"], testContext(tmp, api.host).ctx);
+      expect(readFileSync(join(tmp, "out/a.txt"), "utf8")).toBe("right");
+      await api.close();
+      const b = state({ "logo.png": PNG }, ["logo.png"]);
+      b.zip = [{ path: "p_1-1111111/logo.png", data: "short" }];
+      api = await startProject(b);
+      await expect(pull(["p_1", "out2"], testContext(tmp, api.host).ctx)).rejects.toThrow(/lacks logo.png.*nothing was written/);
+      expect(existsSync(join(tmp, "out2"))).toBe(false);
+    });
+  });
+
+  it("takes a file over the file route's 1 MB from the zip, never the cut text", async () => {
     const big = "x".repeat(1024 * 1024 + 10);
     api = await startProject(state({ "big.txt": big }));
     await pull(["p_1", "out"], testContext(tmp, api.host).ctx);
@@ -56,7 +110,7 @@ describe("pull", () => {
     expect(routes()).toContain(`GET /api/v1/projects/p_1/code.zip?version=${V1}`);
   });
 
-  it("a text route answer that is not the listed size (not UTF-8) comes from the zip", async () => {
+  it("a file that is not UTF-8 keeps its bytes", async () => {
     api = await startProject(state({ "latin1.txt": Buffer.from([0x63, 0x61, 0x66, 0xe9]) }));
     await pull(["p_1", "out"], testContext(tmp, api.host).ctx);
     expect(readFileSync(join(tmp, "out/latin1.txt"))).toEqual(Buffer.from([0x63, 0x61, 0x66, 0xe9]));
@@ -216,6 +270,147 @@ describe("pull", () => {
       api = await startProject(s);
       await pull(["p_1", "out"], testContext(tmp, api.host).ctx);
       expect(mode(join(tmp, "out/run.sh"))).toBe(0o644);
+    });
+  });
+
+  describe("C28-F4-CL-g2: the project by its name", () => {
+    const two = (a: [string, string], b: [string, string]) => ({
+      listProjects: ({ query }: { query: URLSearchParams }) =>
+        query.get("cursor") === "p2" ? { json: { projects: [project(...b)], next: null } } : { json: { projects: [project(...a)], next: "p2" } },
+    });
+
+    it("a name with a space, in any case, is found in the project list and never sent as an id", async () => {
+      api = await startProject(state({ "a.txt": "1" }));
+      const t = testContext(tmp, api.host);
+      await pull(["sHOP tOOL", "out"], t.ctx);
+      expect(readFileSync(join(tmp, "out/a.txt"), "utf8")).toBe("1");
+      expect(readProjectFile(join(tmp, "out"))?.project_id).toBe("p_1");
+      expect(routes().slice(0, 2)).toEqual(["GET /api/v1/projects", "GET /api/v1/projects/p_1/files"]);
+    });
+
+    it("a one-word name is tried as an id first, then looked up on every page", async () => {
+      api = await startProject(state({ "a.txt": "1" }), two(["p_other", "Other"], ["p_1", "Shelf"]));
+      await pull(["shelf"], testContext(tmp, api.host).ctx);
+      expect(existsSync(join(tmp, "shelf/a.txt"))).toBe(true); // the folder is the project's name
+      expect(routes().slice(0, 4)).toEqual([
+        "GET /api/v1/projects/shelf",
+        "GET /api/v1/projects",
+        "GET /api/v1/projects?cursor=p2",
+        "GET /api/v1/projects/p_1/files",
+      ]);
+    });
+
+    it("an id wins over another project's name that equals it: no list is read", async () => {
+      api = await startProject(state({ "a.txt": "1" }), { listProjects: () => ({ json: { projects: [project("p_2", "p_1")], next: null } }) });
+      await pull(["p_1", "out"], testContext(tmp, api.host).ctx);
+      expect(routes()).not.toContain("GET /api/v1/projects");
+      expect(readProjectFile(join(tmp, "out"))?.project_id).toBe("p_1");
+    });
+
+    it("a name two projects have lists both with their ids and writes nothing, across pages", async () => {
+      api = await startProject(state({ "a.txt": "1" }), two(["p_1", "Shelf one"], ["p_2", "shelf ONE"]));
+      await expect(pull(["Shelf one", "out"], testContext(tmp, api.host).ctx)).rejects.toThrow(
+        '2 projects are named "Shelf one": use the id of the one you mean\n  p_1  Shelf one\n  p_2  shelf ONE',
+      );
+      expect(readdirSync(tmp)).toEqual([]);
+      expect(routes().some((r) => r.includes("/files"))).toBe(false);
+    });
+
+    it("part of a name is no match: the refusal says to quote it and where the list is", async () => {
+      api = await startProject(state({ "a.txt": "1" }));
+      await expect(pull(["Shop", "out"], testContext(tmp, api.host).ctx)).rejects.toThrow(
+        'no project with the id or name "Shop" in the workspace of this key (kli projects lists them; a name with spaces needs quotes)',
+      );
+      expect(readdirSync(tmp)).toEqual([]);
+    });
+
+    it('".." is a name only: it never reaches a URL path', async () => {
+      api = await startProject(state({ "a.txt": "1" }));
+      await expect(pull(["..", "out"], testContext(tmp, api.host).ctx)).rejects.toThrow("no project with the id or name");
+      expect(routes()).toEqual(["GET /api/v1/projects"]);
+    });
+
+    it("a 404 that is not the API's (a wrong host's page) is not turned into a name search", async () => {
+      api = await startProject(state({ "a.txt": "1" }), { getProject: () => ({ status: 404, text: "<html>" }) });
+      await expect(pull(["p_1", "out"], testContext(tmp, api.host).ctx)).rejects.toThrow("not the API's JSON");
+      expect(routes()).toEqual(["GET /api/v1/projects/p_1"]);
+    });
+
+    it("another refusal passes through without a name search", async () => {
+      api = await startProject(state({ "a.txt": "1" }), { getProject: () => ({ status: 403, json: { code: "forbidden_role", message: "No." } }) });
+      await expect(pull(["p_1", "out"], testContext(tmp, api.host).ctx)).rejects.toThrow("No.");
+      expect(routes()).toEqual(["GET /api/v1/projects/p_1"]);
+    });
+
+    it("a list entry that is not a project is refused", async () => {
+      api = await startProject(state({ "a.txt": "1" }), { listProjects: () => ({ json: { projects: [{ id: "p_1", name: 7 }], next: null }, raw: true }) });
+      await expect(pull(["Shop Tool", "out"], testContext(tmp, api.host).ctx)).rejects.toThrow("GET /api/v1/projects with JSON that is not the API's");
+    });
+  });
+
+  describe("C28-F4-CL-g2: progress", () => {
+    /** The status line and the output in the order they were written. */
+    const watched = () => {
+      const t = testContext(tmp, api!.host);
+      const events: string[] = [];
+      t.ctx.status = (s) => events.push(`status:${s}`);
+      t.ctx.out = (s) => events.push(`out:${s}`);
+      return { t, events };
+    };
+
+    it("on a terminal counts the files, names the zip and the writing, and clears the line before the result", async () => {
+      api = await startProject(state({ "a.txt": "1", "package.json": "{}", ".env.example": "A=\n", "logo.png": PNG }, ["logo.png"]));
+      const { t, events } = watched();
+      await pull(["p_1", "out"], t.ctx);
+      expect(events.slice(0, 5)).toEqual([
+        "status:Pulling: listing the files…",
+        "status:Pulling 4 files: downloading the code zip…",
+        "status:Pulling: file 3 of 4…",
+        "status:Pulling: file 4 of 4…",
+        "status:Pulling: writing 4 files…",
+      ]);
+      const result = events.findIndex((e) => e.startsWith("out:Pulled"));
+      expect(events[result - 1]).toBe("status:");
+      expect(events.slice(result + 1).filter((e) => e !== "status:")).toEqual([]);
+    });
+
+    it("says it is waiting while the API's rate limit holds a request, then goes on", async () => {
+      let limited = true;
+      const s = state({ "package.json": "{}" });
+      api = await startProject(s, {
+        getFile: () => {
+          if (!limited) return { text: "{}" };
+          limited = false;
+          return { status: 429, json: { code: "rate_limited", message: "Too many requests." }, headers: { "retry-after": "60" } };
+        },
+      });
+      const { t, events } = watched();
+      await pull(["p_1", "out"], t.ctx);
+      const wait = events.indexOf("status:Waiting 60 s for the API's rate limit…");
+      expect(wait).toBeGreaterThan(events.indexOf("status:Pulling: file 1 of 1…"));
+      expect(events[wait + 1]).toBe("status:");
+      expect(t.sleeps).toEqual([60_000]);
+      expect(readFileSync(join(tmp, "out/package.json"), "utf8")).toBe("{}");
+    });
+
+    it("clears the line when the pull fails", async () => {
+      const s = state({ "logo.png": PNG }, ["logo.png"]);
+      s.zip = [];
+      api = await startProject(s);
+      const { t, events } = watched();
+      await expect(pull(["p_1", "out"], t.ctx)).rejects.toThrow(/lacks logo.png/);
+      expect(events.at(-1)).toBe("status:");
+    });
+
+    it("statusLine rewrites one line on a terminal and is absent otherwise (piped output stays quiet)", () => {
+      const written: string[] = [];
+      const write = (s: string) => written.push(s);
+      expect(statusLine({ isTTY: false, write })).toBeUndefined();
+      expect(statusLine({ write })).toBeUndefined();
+      const line = statusLine({ isTTY: true, write })!;
+      line("Pulling: file 1 of 2…");
+      line("");
+      expect(written).toEqual(["\r\u001b[2KPulling: file 1 of 2…", "\r\u001b[2K"]);
     });
   });
 

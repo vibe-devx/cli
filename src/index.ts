@@ -26,6 +26,8 @@ const USAGE = `kli ${pkg.version}
   kli push [dir]            push the pulled folder's files as a new version
   kli dev [<project> [dir]] run the app locally on the project's backend (pulls it first if needed)
 
+  <project>: a project's id or its name (in any case; in quotes if it has spaces)
+
   --debug    print the stack of an error
   --version  print the version
 `;

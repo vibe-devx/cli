@@ -1,6 +1,6 @@
 // The two archive formats the CLI handles (C28-F4-CL-3): it writes the gzip'd tar `kliezer push` sends (hub C28 F3's
 // contract slice: regular files only, paths relative to the project root, pax records for long names) and reads the code
-// zip `kliezer pull` takes binary files from (the builder's `zipEntries`: stored or deflated, no zip64, Unix modes in the
+// zip `kliezer pull` takes the files from (the builder's `zipEntries`: stored or deflated, no zip64, Unix modes in the
 // external attributes, every file under one root folder). A zip entry that is a link, or uses anything else, is refused.
 import { gzipSync, inflateRawSync } from "node:zlib";
 

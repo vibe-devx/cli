@@ -6,6 +6,7 @@
     "src/context.ts",
     "src/commands/pull.ts",
     "src/pull-project.ts",
+    "src/find-project.ts",
     "src/commands/push.ts",
     "src/commands/dev.ts",
     "scripts/release-guard.mjs",

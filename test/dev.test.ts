@@ -167,6 +167,24 @@ describe("dev", () => {
     expect(t.spawned[0]!.cwd).toBe(dir);
   });
 
+  it("C28-F4-CL-g2: dev takes the project's name, as pull does", async () => {
+    await startDev("editor");
+    const t = devContext();
+    await dev(["shop tool"], t.ctx);
+    const dir = join(tmp, "shop-tool");
+    expect(readProjectFile(dir)?.project_id).toBe("p_1");
+    expect(t.spawned[0]!.cwd).toBe(dir);
+  });
+
+  it("C28-F4-CL-g2: a personal workspace (no name) reads as Personal with its id in the Editor message", async () => {
+    api = await startProject(state({ "package.json": "{}" }), { getMe: () => ({ json: me({ role: "editor", name: null }) }) });
+    pulled(join(tmp, "app"));
+    const t = devContext();
+    t.ctx.cwd = join(tmp, "app");
+    await dev([], t.ctx);
+    expect(t.out.join("")).toContain('ask an Admin of Personal (w_1) to turn on "Local development"');
+  });
+
   it("Grok P3 on cli#5: the first dev <project> downloads the code zip once (the pull's zip gives the .env)", async () => {
     await startDev("editor");
     const t = devContext();

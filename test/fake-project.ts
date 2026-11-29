@@ -1,6 +1,6 @@
 // One project on the fake API (C28-F4-CL-3): its head version's files behind the file, listing and code-zip routes as
-// the platform serves them (text from the file route, `415 binary` for a binary file, everything in the zip under one
-// root folder beside the export's own `.env` and `EXPORT.md`), and the push routes with handlers a test can replace.
+// the platform serves them (text from the file route, `415 binary` for a binary file, the files in the zip under one
+// root folder beside the export's own `.env`, `.npmrc` and `EXPORT.md`), and the push routes with handlers a test can replace.
 import { KEY, makeZip, project, startFakeApi, type Answer, type FakeApi, type Handler } from "./fake-api.js";
 
 export const V1 = "1".repeat(40);
@@ -38,7 +38,10 @@ export async function startProject(s: ProjectState, extra: Record<string, Handle
   const wrongVersion = (v: string | null): Answer | null =>
     v === s.version ? null : { status: 404, json: { code: "unknown_version", message: `fake: version ${v} is not ${s.version}` } };
   return startFakeApi(KEY, {
-    getProject: () => ({ json: { ...project(s.id, s.name), head_version: s.version } }),
+    // As the platform: an id it does not know (a project's name too) is a 404 without a code.
+    getProject: ({ params }) =>
+      params.id === s.id ? { json: { ...project(s.id, s.name), head_version: s.version } } : { status: 404, json: { message: "Project not found" } },
+    listProjects: () => ({ json: { projects: [{ ...project(s.id, s.name), head_version: s.version }], next: null } }),
     listFiles: ({ query }) => {
       if (query.has("version")) return { status: 400, json: { message: "fake: pull asks for the newest" } };
       return { json: { version: s.version, files: s.listing ?? [...s.files].map(([path, d]) => ({ path, size: d.length })) } };
@@ -57,8 +60,12 @@ export async function startProject(s: ProjectState, extra: Record<string, Handle
       if (bad) return bad;
       const root = `${s.id}-${s.version!.slice(0, 7)}`;
       const entries = s.zip ?? [
-        ...[...s.files].map(([path, data]) => ({ path: `${root}/${path}`, data, mode: s.executable.has(path) ? 0o755 : 0o644 })),
+        // The builder's `exported()`: the version's own root `.env*`, `.npmrc` and `EXPORT.md` give way to the export's.
+        ...[...s.files]
+          .filter(([path]) => !/^(\.env(\.[^/]*)?|\.npmrc|EXPORT\.md)$/.test(path))
+          .map(([path, data]) => ({ path: `${root}/${path}`, data, mode: s.executable.has(path) ? 0o755 : 0o644 })),
         { path: `${root}/.env`, data: "VITE_API_URL=https://p-1.kliezer.app\n" },
+        { path: `${root}/.npmrc`, data: "legacy-peer-deps=true\n" },
         { path: `${root}/EXPORT.md`, data: "# export\n" },
       ];
       return { zip: makeZip(entries) };
