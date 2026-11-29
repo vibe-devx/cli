@@ -1,7 +1,7 @@
 // `kliezer login [--host <url>]` (hub C28 F4 AC1): reads the key from `KLIEZER_API_KEY` or asks for it without echo, checks
 // it with `GET /api/v1/me` on the host, and only then stores it (`src/credentials.ts`). The key is never printed.
 import { parseArgs } from "node:util";
-import { createClient, DEFAULT_HOST, isMe, normalizeHost, notTheApi, printable } from "../client.js";
+import { createClient, DEFAULT_HOST, isMe, normalizeHost, notTheApi, printable, workspaceLabel } from "../client.js";
 import { assertKeyForm, credentialsPath, keyPrefix, saveCredentials } from "../credentials.js";
 import type { Context } from "../context.js";
 
@@ -14,8 +14,7 @@ export async function login(args: string[], ctx: Context): Promise<void> {
   const me = await createClient({ host, key, fetch: ctx.fetch, sleep: ctx.sleep }).sdk.getMe();
   if (!isMe(me)) throw new Error(`${notTheApi(host, "/me").message}: the key was not saved`);
   saveCredentials(ctx.configDir, { host, key });
-  const workspace = printable(me.workspace.name ?? me.workspace.id);
-  ctx.out(`Signed in to ${workspace} on ${host} as ${printable(me.role)} (key ${keyPrefix(key)}). Saved to ${credentialsPath(ctx.configDir)}.\n`);
+  ctx.out(`Signed in to ${workspaceLabel(me.workspace)} on ${host} as ${printable(me.role)} (key ${keyPrefix(key)}). Saved to ${credentialsPath(ctx.configDir)}.\n`);
 }
 
 /** Hidden input on a TTY (raw mode, no echo); the first line of stdin when it is piped. */

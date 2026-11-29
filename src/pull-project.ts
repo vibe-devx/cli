@@ -23,9 +23,23 @@ export function folderName(name: string, id: string): string {
   return slug || id;
 }
 
-/** Pulls `project` (as `GET /projects/:id` answered it) into `root`, an absolute path. */
-/** Pulls `project` into `root`; returns the code zip it read (of the version written to `.kliezer/project.json`), if any. */
+/** Pulls `project` (as the API answered it) into `root`, an absolute path; returns the code zip it read (of the version
+ * written to `.kliezer/project.json`), if any. On a terminal a status line says how far it is. */
 export async function pullProject(
+  ctx: Context,
+  client: Client,
+  project: Project,
+  root: string,
+  opts: { force: boolean },
+): Promise<{ zip: Uint8Array | undefined }> {
+  try {
+    return await pullInto(ctx, client, project, root, opts);
+  } finally {
+    ctx.status?.("");
+  }
+}
+
+async function pullInto(
   ctx: Context,
   client: Client,
   project: Project,
@@ -52,6 +66,7 @@ export async function pullProject(
     }
   }
 
+  ctx.status?.("Pulling: listing the files…");
   const listing = await sdk.listFiles({ id: project.id });
   if (!Array.isArray(listing?.files) || !(typeof listing.version === "string" || listing.version === null)) throw notTheApi(client.host, `/projects/${id}/files`);
   if (listing.version === null) throw new Error(`${printable(project.name)} has no version yet: send it a message in the editor first`);
@@ -69,7 +84,8 @@ export async function pullProject(
   // Read everything first, then write: a refusal half way leaves the folder as it was.
   const files = new Map<string, Uint8Array>();
   const fromZip: string[] = [];
-  for (const f of listing.files) {
+  for (const [i, f] of listing.files.entries()) {
+    ctx.status?.(`Pulling: file ${i + 1} of ${listing.files.length}…`);
     if (f.size > TEXT_MAX) {
       fromZip.push(f.path);
       continue;
@@ -89,6 +105,7 @@ export async function pullProject(
   let zip: Uint8Array | undefined;
   if (listing.files.length > 0) {
     const want = new Set(fromZip);
+    ctx.status?.("Pulling: downloading the code zip…");
     zip = await sdk.downloadCode({ id: project.id, version });
     // The zip puts every file under one root folder (`<app>-<version>/`); the rest of the name is the file's path.
     const below = (p: string) => p.slice(p.indexOf("/") + 1);
@@ -109,11 +126,13 @@ export async function pullProject(
     if (missing.length) throw new TreeError(`the code zip lacks ${missing.slice(0, 5).map((p) => printable(p)).join(", ")}; nothing was written`);
   }
 
+  ctx.status?.(`Pulling: writing ${listing.files.length} files…`);
   mkdirSync(root, { recursive: true });
   // Again after making it: a link put in its place while the answers were read is refused too.
   if (lstatSync(root).isSymbolicLink()) throw new TreeError(`${root} is a link; nothing is written through it`);
   for (const f of listing.files) writeInside(root, f.path, files.get(f.path)!, executable.has(f.path) ? 0o755 : 0o644);
   writeProjectFile(root, { project_id: project.id, base_version: version, host: client.host });
+  ctx.status?.("");
   ctx.out(`Pulled ${printable(project.name)} at ${version.slice(0, 7)}: ${listing.files.length} files into ${root}\n`);
   return { zip };
 }

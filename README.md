@@ -37,6 +37,13 @@ The command is `kli`; `kliezer` is the same command under its long name.
 | `kli push [dir]` | Push the pulled folder's files as a new version; prints the version and the preview link |
 | `kli dev [<project> [dir]]` | Run the app locally on the project's backend (pulls it first if needed) |
 
+`<project>` is a project's id or its name: the whole name, in any case, in quotes if it has spaces
+(`kli pull "Shelf one"`). If several projects have the name, `kli` lists their ids and does nothing else. A personal
+workspace has no name of its own: `login` and `whoami` call it Personal.
+
+On a terminal `pull` shows how far it is, and says when it waits for the API's rate limit (a project with many files can
+take a few minutes). Piped or in CI it prints only the result.
+
 `--debug` prints the stack of an error; `--version` prints the version; `--help` the list above.
 
 ## Typed API client

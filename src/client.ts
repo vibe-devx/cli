@@ -69,6 +69,8 @@ export interface ClientOptions {
   key: string;
   fetch?: typeof fetch;
   sleep?: (ms: number) => Promise<void>;
+  /** Called with the seconds before a 429's wait, and with 0 when it is over. */
+  onWait?: (seconds: number) => void;
 }
 
 export interface Client {
@@ -110,7 +112,9 @@ export function createClient(opts: ClientOptions): Client {
         const wait = retryAfter(res);
         if (wait !== null && wait <= MAX_RETRY_AFTER) {
           await res.body?.cancel();
+          opts.onWait?.(wait);
           await sleep(wait * 1000);
+          opts.onWait?.(0);
           continue;
         }
       }
@@ -253,6 +257,12 @@ export function isMe(me: unknown): me is Me {
     (typeof m.workspace.name === "string" || m.workspace.name === null) &&
     typeof m.credential?.expires_at === "string"
   );
+}
+
+/** A workspace as the builder knows it, safe to print: its name. A personal workspace has none (`name: null`): it reads
+ * "Personal", as in the editor, with its id. */
+export function workspaceLabel(ws: Me["workspace"]): string {
+  return printable(ws.name ?? `Personal (${ws.id})`);
 }
 
 /** The error for a 200 JSON answer that is not the document's shape. */

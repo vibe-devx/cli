@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { KEY, me, project, startFakeApi, type FakeApi } from "./fake-api.js";
+import { startProject, state, V1 } from "./fake-project.js";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 let home: string;
@@ -123,6 +124,16 @@ describe("whoami and logout", () => {
   });
 });
 
+describe("C28-F4-CL-g2: the workspace's name and role", () => {
+  it("login and whoami call a personal workspace (name null) Personal, with its id and the role", async () => {
+    api = await startFakeApi(KEY, { getMe: () => ({ json: me({ name: null, role: "owner" }) }) });
+    const login = await kliezer(["login", "--host", api.host], { input: `${KEY}\n` });
+    expect(login.stdout).toContain(`Signed in to Personal (w_1) on ${api.host} as owner (key `);
+    const who = await kliezer(["whoami"]);
+    expect(who.stdout).toContain("Workspace  Personal (w_1)\nRole       owner\n");
+  });
+});
+
 describe("projects", () => {
   it("lists every page of the workspace's projects", async () => {
     api = await startFakeApi(KEY, {
@@ -195,10 +206,19 @@ it("the fake refuses an answer that does not fit the document", async () => {
   expect(run.stderr).toContain("fake: answer does not fit the document");
 });
 
+it("C28-F4-CL-g2: the bin pulls by name and, piped, writes no progress: only the result", async () => {
+  api = await startProject(state({ "a.txt": "1", "b.txt": "2" }));
+  const run = await kliezer(["pull", "Shop Tool", "out"], { env: { KLIEZER_API_KEY: KEY, KLIEZER_HOST: api.host } });
+  expect(run.stderr).toBe("");
+  expect(run.status).toBe(0);
+  expect(run.stdout).toBe(`Pulled Shop Tool at ${V1.slice(0, 7)}: 2 files into ${join(realpathSync(home), "out")}\n`);
+});
+
 it("C28-F4-CL-3: the bin runs pull and push (push in a folder that is not a pulled project says so, sending nothing)", async () => {
   api = await startFakeApi(KEY, {});
   const help = await kliezer(["--help"]);
   expect(help.stdout).toContain("kli pull <project> [dir]");
+  expect(help.stdout).toContain("<project>: a project's id or its name");
   expect(help.stdout).toContain("kli push [dir]");
   const run = await kliezer(["push"], { env: { KLIEZER_API_KEY: KEY, KLIEZER_HOST: api.host } });
   expect(run.status).toBe(1);

@@ -38,7 +38,10 @@ export async function startProject(s: ProjectState, extra: Record<string, Handle
   const wrongVersion = (v: string | null): Answer | null =>
     v === s.version ? null : { status: 404, json: { code: "unknown_version", message: `fake: version ${v} is not ${s.version}` } };
   return startFakeApi(KEY, {
-    getProject: () => ({ json: { ...project(s.id, s.name), head_version: s.version } }),
+    // As the platform: an id it does not know (a project's name too) is a 404 without a code.
+    getProject: ({ params }) =>
+      params.id === s.id ? { json: { ...project(s.id, s.name), head_version: s.version } } : { status: 404, json: { message: "Project not found" } },
+    listProjects: () => ({ json: { projects: [{ ...project(s.id, s.name), head_version: s.version }], next: null } }),
     listFiles: ({ query }) => {
       if (query.has("version")) return { status: 400, json: { message: "fake: pull asks for the newest" } };
       return { json: { version: s.version, files: s.listing ?? [...s.files].map(([path, d]) => ({ path, size: d.length })) } };

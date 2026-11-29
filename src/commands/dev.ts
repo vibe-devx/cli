@@ -7,8 +7,9 @@
 // key (`KLIEZER_*` is taken out of their environment). Ctrl-C stops Vite and `dev` with it.
 import { resolve } from "node:path";
 import { readZip, ZipError } from "../archive.js";
-import { assertSameHost, isMe, notTheApi, printable } from "../client.js";
+import { assertSameHost, isMe, notTheApi, printable, workspaceLabel } from "../client.js";
 import { signedIn, type Context } from "../context.js";
+import { findProject } from "../find-project.js";
 import { readProjectFile, type ProjectFile } from "../project-file.js";
 import { folderName, pullProject } from "../pull-project.js";
 import { TreeError } from "../tree.js";
@@ -63,8 +64,7 @@ export async function dev(args: string[], ctx: Context): Promise<void> {
     pf = readProjectFile(root);
     if (!pf) throw new TreeError(`${root} is not a pulled project (no .kliezer/project.json): run kli dev <project> to pull it and run it`);
   } else {
-    project = await sdk.getProject({ id: args[0]! });
-    if (typeof project?.id !== "string" || typeof project.name !== "string") throw notTheApi(client.host, `/projects/${args[0]}`);
+    project = await findProject(client, args[0]!);
     root = resolve(ctx.cwd, args[1] ?? folderName(project.name, project.id));
     pf = mine(root, project.id);
     if (!pf) {
@@ -93,7 +93,7 @@ export async function dev(args: string[], ctx: Context): Promise<void> {
       ctx.out(`Local development left as it is: if it is off, the app's backend refuses ${DEV_ORIGIN}.\n`);
     }
   } else {
-    const workspace = printable(me.workspace.name ?? me.workspace.id);
+    const workspace = workspaceLabel(me.workspace);
     ctx.out(
       `Your key's role is ${printable(me.role)}: only an Admin can allow local development. If it is off, the app's backend refuses ${DEV_ORIGIN}: ` +
         `ask an Admin of ${workspace} to turn on "Local development" in the project's settings (${editor}), or to run kli dev once with an Admin key.\n`,

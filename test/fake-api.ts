@@ -144,10 +144,10 @@ export async function startFakeApi(key: string, handlers: Record<string, Handler
 
 export const KEY = `kzp_${"A1b2C3d4".repeat(4)}`;
 
-export function me(overrides: Partial<Record<"role" | "name", string>> = {}) {
+export function me(overrides: { role?: string; name?: string | null } = {}) {
   return {
     builder: { id: "b_1", email: "maker@example.test" },
-    workspace: { id: "w_1", name: overrides.name ?? "Acme" },
+    workspace: { id: "w_1", name: overrides.name === undefined ? "Acme" : overrides.name },
     role: overrides.role ?? "admin",
     credential: { kind: "key", id: "k_1", prefix: KEY.slice(0, 12), expires_at: "2027-01-01T00:00:00.000Z" },
   };

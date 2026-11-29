@@ -12,6 +12,8 @@ export interface Context {
   cwd: string;
   out: (text: string) => void;
   err: (text: string) => void;
+  /** Rewrites the one status line of a terminal ("" clears it); absent when stderr is not one, so piped runs stay quiet. */
+  status?: (text: string) => void;
   configDir: string;
   fetch: typeof fetch;
   sleep?: (ms: number) => Promise<void>;
@@ -36,6 +38,11 @@ export interface Exit {
 export interface Child {
   exited: Promise<Exit>;
   kill: (signal: NodeJS.Signals) => void;
+}
+
+/** `Context.status` on a stream: one line, rewritten in place; undefined when the stream is not a terminal. */
+export function statusLine(stream: { isTTY?: boolean; write: (text: string) => unknown }): Context["status"] {
+  return stream.isTTY ? (text) => void stream.write(`\r\u001b[2K${text}`) : undefined;
 }
 
 function ask(prompt: string): Promise<string> {
@@ -82,6 +89,7 @@ export function defaultContext(readSecret: Context["readSecret"]): Context {
     cwd: process.cwd(),
     out: (t) => process.stdout.write(t),
     err: (t) => process.stderr.write(t),
+    status: statusLine(process.stderr),
     configDir: defaultConfigDir(),
     fetch,
     readSecret,
@@ -95,5 +103,6 @@ export function defaultContext(readSecret: Context["readSecret"]): Context {
 export function signedIn(ctx: Context): { client: Client; creds: Resolved } {
   const creds = resolveCredentials(ctx.env, ctx.configDir);
   if (!creds) throw new CredentialsError("not signed in: run kli login, or set KLIEZER_API_KEY");
-  return { client: createClient({ host: creds.host, key: creds.key, fetch: ctx.fetch, sleep: ctx.sleep }), creds };
+  const onWait = (seconds: number) => ctx.status?.(seconds ? `Waiting ${seconds} s for the API's rate limit…` : "");
+  return { client: createClient({ host: creds.host, key: creds.key, fetch: ctx.fetch, sleep: ctx.sleep, onWait }), creds };
 }
