@@ -214,6 +214,37 @@ it("C28-F4-CL-g2: the bin pulls by name and, piped, writes no progress: only the
   expect(run.stdout).toBe(`Pulled Shop Tool at ${V1.slice(0, 7)}: 2 files into ${join(realpathSync(home), "out")}\n`);
 });
 
+describe("C28-F4-CL-g2: Fails safely", () => {
+  const env = () => ({ KLIEZER_API_KEY: KEY, KLIEZER_HOST: api!.host });
+
+  it("a name matching nothing exits non-zero, points to kli projects and never prints the key", async () => {
+    api = await startProject(state({ "a.txt": "1" }));
+    const run = await kliezer(["pull", "No such shelf", "out", "--debug"], { env: env() });
+    expect(run.status).toBe(1);
+    expect(run.stderr).toContain('kli: no project with the id or name "No such shelf"');
+    expect(run.stderr).toContain("kli projects");
+    expect(existsSync(join(home, "out"))).toBe(false);
+    neverShowsKey(run);
+  });
+
+  it("a key typed as the name, or echoed in the names of an ambiguous match, is masked", async () => {
+    const typed = await (async () => {
+      api = await startProject(state({ "a.txt": "1" }));
+      return kliezer(["pull", `x ${KEY}`, "--debug"], { env: env() });
+    })();
+    expect(typed.status).toBe(1);
+    neverShowsKey(typed);
+    await api!.close();
+    api = await startProject(state({ "a.txt": "1" }), {
+      listProjects: () => ({ json: { projects: [project(`prj_1`, `Leak ${KEY}`), project(KEY, `leak ${KEY}`)], next: null } }),
+    });
+    const two = await kliezer(["pull", `leak ${KEY}`, "--debug"], { env: env() });
+    expect(two.status).toBe(1);
+    expect(two.stderr).toContain("2 projects are named");
+    neverShowsKey(two);
+  });
+});
+
 it("C28-F4-CL-3: the bin runs pull and push (push in a folder that is not a pulled project says so, sending nothing)", async () => {
   api = await startFakeApi(KEY, {});
   const help = await kliezer(["--help"]);
