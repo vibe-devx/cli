@@ -6,15 +6,20 @@ import { describe, expect, it } from "vitest";
 
 const dir = new URL("../.github/workflows/", import.meta.url);
 
-/** The `uses:` references in a workflow that are not pinned to a commit SHA. Comment lines are skipped. */
+/**
+ * The `uses` references in a workflow that are not pinned to a commit SHA. A `uses` key is found in block style
+ * (`- uses: x`), with a quoted key (`"uses": x`) and inside a flow mapping (`{ uses: x }`); a line whose first
+ * non-blank character is `#` is a comment and skipped.
+ */
 function unpinned(text: string): string[] {
   const out: string[] = [];
   for (const line of text.split("\n")) {
-    const m = /^\s*(?:-\s+)?uses:\s*["']?([^\s"'#]+)/.exec(line);
-    if (!m) continue;
-    const ref = m[1]!;
-    if (ref.startsWith("./") || ref.startsWith("vibe-devx/")) continue;
-    if (!/@[0-9a-f]{40}$/.test(ref)) out.push(ref);
+    if (/^\s*#/.test(line)) continue;
+    for (const m of line.matchAll(/(?:^|[\s{,-])["']?uses["']?\s*:\s*["']?([^\s"'#,}]+)/g)) {
+      const ref = m[1]!;
+      if (ref.startsWith("./") || ref.startsWith("vibe-devx/")) continue;
+      if (!/@[0-9a-f]{40}$/.test(ref)) out.push(ref);
+    }
   }
   return out;
 }
@@ -38,6 +43,9 @@ describe("workflow actions are pinned to a commit SHA", () => {
       "  - uses: actions/cache@0057852",
       '  - uses: "actions/upload-artifact@v4"',
       "  - uses: docker://alpine:3",
+      "  - { uses: actions/github-script@v7 }",
+      '  - "uses": actions/download-artifact@v4',
+      "  - { name: x, 'uses': actions/labeler@v5 }",
     ].join("\n");
     expect(unpinned(fixture)).toEqual([
       "actions/checkout@v4",
@@ -45,6 +53,9 @@ describe("workflow actions are pinned to a commit SHA", () => {
       "actions/cache@0057852",
       "actions/upload-artifact@v4",
       "docker://alpine:3",
+      "actions/github-script@v7",
+      "actions/download-artifact@v4",
+      "actions/labeler@v5",
     ]);
   });
 
@@ -55,6 +66,7 @@ describe("workflow actions are pinned to a commit SHA", () => {
       "    uses: ./.github/workflows/risk-review-gate.yml",
       "    uses: vibe-devx/apps/.github/workflows/risk-review.yml@main",
       "# uses: actions/checkout@v4",
+      "  - { uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 }",
     ].join("\n");
     expect(unpinned(fixture)).toEqual([]);
   });
