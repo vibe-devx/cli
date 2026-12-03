@@ -29,13 +29,13 @@ jobs:
       issues: write
     steps:
       - name: Check out the caller's risk paths as they are on the base branch (a PR cannot edit its own gate)
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ github.event.pull_request.base.sha }}
           sparse-checkout: .github/risk-paths.json
           sparse-checkout-cone-mode: false
       - name: Check out the PR head's risk paths (read only when the base has none, C31-F6-HUB-g11)
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           repository: ${{ github.event.pull_request.head.repo.full_name }}
           ref: ${{ github.event.pull_request.head.sha }}
@@ -43,7 +43,7 @@ jobs:
           sparse-checkout: .github/risk-paths.json
           sparse-checkout-cone-mode: false
       - name: Check out the hub's gate script
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           repository: vibe-devx/apps
           ref: ${{ inputs.hub-ref }}
@@ -51,7 +51,7 @@ jobs:
           path: .risk-review-hub
           sparse-checkout: scripts/risk-review.mjs
           sparse-checkout-cone-mode: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
       - name: Ensure the gate's labels exist

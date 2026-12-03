@@ -1,7 +1,7 @@
 ---
 summary: CLI layout — the @kliezer/cli package and its kli bin (alias kliezer) (src/index.ts, built to dist/), the commands, the client, the stored key, the SDK pinned from the platform's OpenAPI document, and the tests and CI (ci, risk-review) that hold it
 covers: [package.json, package-lock.json, tsconfig.json, tsconfig.build.json, src/, test/, contracts/, scripts/, .github/workflows/ci.yml, .github/workflows/risk-review.yml, .github/workflows/risk-review-gate.yml, .github/workflows/release.yml, .github/risk-paths.json, .cursor/BUGBOT.md, README.md]
-updated: 2026-11-29
+updated: 2026-12-03
 ---
 # CLI architecture
 
@@ -91,6 +91,9 @@ platform's public API, `/api/v1` (C28 D4, the credential-only mount). It is publ
   `Retry-After`, refusals, HTML answers, masking) and `test/pin.test.ts` (the hash, no hand edits to `src/sdk.ts`, a changed
   document fails until re-pinned).
 - `test/structure.test.ts`: no file in `src/commands/` imports another command.
+- `test/workflows.test.ts` (hub C39-F2-CL-1, AC12): every third-party `uses:` in `.github/workflows/` is pinned to a full
+  commit SHA with the tag in a comment (`actions/checkout@<sha> # v4.4.0`, the SHAs the other repos pin); local `./…` and
+  `vibe-devx/*` references may stay on a branch. A Dependabot or by-hand bump changes the SHA and the comment together.
 - `test/dev.test.ts` runs `dev` with the programs faked (`ctx.spawn`, `ask`, `onInterrupt`): the Admin and Editor paths,
   the environment npm and Vite get, the pull, Ctrl-C.
 - `test/pull.test.ts` and `test/push.test.ts` run the commands with a test context (`testContext`) against
