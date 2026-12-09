@@ -1,8 +1,10 @@
 // The pinned contract (C28-F4-CL-2; hub C28 F4 AC5): `src/sdk.ts` is generated from `contracts/public-api.json`, and its
 // `CONTRACT_SHA256` is the document's hash, so changing the document without re-pinning fails here.
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -11,6 +13,16 @@ import { CONTRACT_SHA256 } from "../src/sdk.js";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const pin = (...args: string[]) => spawnSync(process.execPath, [join(root, "scripts/pin.mjs"), ...args], { encoding: "utf8" });
+
+/** As `pin`, without blocking this process: for a test whose server runs here. */
+function pinAsync(args: string[], env: NodeJS.ProcessEnv): Promise<{ status: number | null; stderr: string }> {
+  return new Promise((done) => {
+    const child = spawn(process.execPath, [join(root, "scripts/pin.mjs"), ...args], { env });
+    let stderr = "";
+    child.stderr.on("data", (d: Buffer) => (stderr += d.toString()));
+    child.on("close", (status) => done({ status, stderr }));
+  });
+}
 
 function copyRoot(): string {
   const dir = mkdtempSync(join(tmpdir(), "kliezer-pin-"));
@@ -63,10 +75,46 @@ describe("the pin", () => {
       writeFileSync(source, JSON.stringify(doc));
       const changed = pin("--check", source);
       expect(changed.status).toBe(1);
-      expect(changed.stderr).toContain("differs from the pin");
+      expect(changed.stderr).toContain(`${source} differs from the pinned contracts/public-api.json`);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  // C39-F5-CL-g60: the nightly fixtures-check is red, never a pass, when the platform's document cannot be read.
+  describe("--check is red when the source cannot be read", () => {
+    const env = { ...process.env, CI: "", GITHUB_ACTIONS: "", PIN_TOKEN: "" };
+
+    it("a missing file", () => {
+      const run = spawnSync(process.execPath, [join(root, "scripts/pin.mjs"), "--check", join(tmpdir(), "kliezer-pin-missing.json")], { encoding: "utf8", env });
+      expect(run.status).toBe(2);
+      expect(run.stderr).toContain("pin: cannot read");
+    });
+
+    it("a GitHub API source in CI without PIN_TOKEN (no request is made)", () => {
+      const url = "https://api.github.com/repos/vibe-devx/platform/contents/contracts/fixtures/v1/public-api.json?ref=main";
+      const run = spawnSync(process.execPath, [join(root, "scripts/pin.mjs"), "--check", url], { encoding: "utf8", env: { ...env, GITHUB_ACTIONS: "true" } });
+      expect(run.status).toBe(2);
+      expect(run.stderr).toContain("PIN_TOKEN is not set");
+    });
+
+    it("a non-2xx answer, and the token never goes to a host but the GitHub API", async () => {
+      const seen: (string | undefined)[] = [];
+      const server = createServer((req, res) => {
+        seen.push(req.headers.authorization);
+        res.writeHead(404, { "content-type": "application/json" }).end('{"message":"Not Found"}');
+      });
+      await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+      try {
+        const { port } = server.address() as AddressInfo;
+        const run = await pinAsync(["--check", `http://127.0.0.1:${port}/public-api.json`], { ...env, PIN_TOKEN: "test-token" });
+        expect(run.status).toBe(2);
+        expect(run.stderr).toContain("HTTP 404");
+        expect(seen).toEqual([undefined]);
+      } finally {
+        server.close();
+      }
+    });
   });
 
   it("C28-F4-CL-3: the pin has the two push routes, the push taking its gzip body as bytes", () => {

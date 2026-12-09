@@ -28,7 +28,7 @@ const files = readdirSync(dir).filter((f) => /\.ya?ml$/.test(f));
 
 describe("workflow actions are pinned to a commit SHA", () => {
   it("finds the workflow files", () => {
-    expect(files).toEqual(expect.arrayContaining(["ci.yml", "release.yml", "risk-review-gate.yml", "risk-review.yml"]));
+    expect(files).toEqual(expect.arrayContaining(["ci.yml", "fixtures-check.yml", "release.yml", "risk-review-gate.yml", "risk-review.yml"]));
   });
 
   it.each(files)(".github/workflows/%s pins every third-party action", (file) => {
@@ -69,5 +69,27 @@ describe("workflow actions are pinned to a commit SHA", () => {
       "  - { uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 }",
     ].join("\n");
     expect(unpinned(fixture)).toEqual([]);
+  });
+});
+
+// C39-F5-CL-g60: the nightly fixtures-check holds a token (FIXTURES_DISPATCH_TOKEN, contents: read on the platform). No
+// PR may reach it, and whatever ref a dispatch names, the job runs main's script and reads none of the dispatch inputs.
+describe("fixtures-check.yml keeps its token on main", () => {
+  const text = readFileSync(new URL("fixtures-check.yml", dir), "utf8");
+  const on = text.slice(text.indexOf("\non:"), text.indexOf("\npermissions:"));
+
+  it("is triggered only by a dispatch and the schedule", () => {
+    expect(on).toMatch(/^ {2}workflow_dispatch:/m);
+    expect(on).toMatch(/^ {2}schedule:/m);
+    expect(on).not.toMatch(/pull_request|push:|workflow_run|issue_comment/);
+  });
+
+  it("checks out main, takes the token from the main-only `fixtures` environment, and reads no input", () => {
+    expect(text).toMatch(/actions\/checkout@[0-9a-f]{40}[^\n]*\n\s+with:\n\s+ref: main\n/);
+    expect(text).toMatch(/^ {4}environment: fixtures$/m);
+    expect(text).toContain("PIN_TOKEN: ${{ secrets.FIXTURES_DISPATCH_TOKEN }}");
+    expect(text).not.toMatch(/\$\{\{\s*(github\.event\.)?inputs\./);
+    expect(text).not.toMatch(/github\.event\.(client_payload|head_commit|pull_request)/);
+    expect(text).toContain("node scripts/pin.mjs --check \"https://api.github.com/repos/vibe-devx/platform/contents/contracts/fixtures/v1/public-api.json?ref=main\"");
   });
 });

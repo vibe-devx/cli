@@ -1,0 +1,47 @@
+name: fixtures-check
+
+# The pinned public API document (contract 6; hub C39-F5-CL-g60, the shape of admin's fixtures-check). `pin.mjs --check`
+# compares the platform's `main` `contracts/fixtures/v1/public-api.json` with `contracts/public-api.json` and is red when
+# they differ (exit 1) or when the platform cannot be read (exit 2: no token, no access, not found). It runs every night
+# at 06:10 UTC, by hand, and on `workflow_dispatch` from the platform (inputs `owner`, `sha`: informational, nothing reads
+# them). No `pull_request` trigger: a PR never reaches the token, and `test/pin.test.ts` covers the script on every PR.
+# The token, FIXTURES_DISPATCH_TOKEN (contents: read on vibe-devx/platform), is a secret of the `fixtures` environment,
+# whose deployment branches are only `main`: a run from another branch is refused there, red, never a pass. The checkout
+# is `main` whatever the run names, so the token only ever meets main's script. Node built-ins only: no npm ci.
+on:
+  workflow_dispatch:
+    inputs:
+      owner:
+        description: the owner repository whose main changed (informational; never used by the job)
+        required: false
+      sha:
+        description: the owner's main commit (informational; never used by the job)
+        required: false
+  schedule:
+    - cron: "10 6 * * *"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fixtures-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  live:
+    name: fixtures:check (live)
+    environment: fixtures
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+      - name: fixtures:check (the platform's main against the pin)
+        env:
+          PIN_TOKEN: ${{ secrets.FIXTURES_DISPATCH_TOKEN }}
+        run: node scripts/pin.mjs --check "https://api.github.com/repos/vibe-devx/platform/contents/contracts/fixtures/v1/public-api.json?ref=main"
