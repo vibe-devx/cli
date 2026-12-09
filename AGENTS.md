@@ -7,6 +7,9 @@ an API key and lists, pulls, pushes and runs their apps locally over the platfor
 
 - Checks before a PR: `npm run typecheck && npm test` (`npm test` builds `dist/` first and runs the built bin). CI runs
   them in one job, `ci`, on Node 22, then the built bin on Node 20, the `engines` floor: use no Node API newer than 20.
+- **Line budgets:** a file in `src/` or `scripts/` stays within its budget in `.hotspots.json` (`test/structure.test.ts`);
+  budgets only go down, and raising one needs the lead's review. Tests write temp files under `tmpdir()`: one
+  `kliezer-run-*` folder per run, removed at its end (`vitest.global-setup.ts`).
 - **Gates** (`.github/workflows/risk-review.yml`): a PR that changes a path in `.github/risk-paths.json` is labelled `risk`
   and stays red until the lead adds `lead-reviewed` for its head. Required checks: `ci` and `risk-review / risk-review`.
   Label events run `risk-review.yml` only; `ci.yml` lists none.
