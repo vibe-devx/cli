@@ -66,9 +66,9 @@ describe("line budgets (.hotspots.json)", () => {
     expect(checkBudgets(s, hotspots)).toEqual([]);
   });
 
-  it("seeds the files that were over the default when it was written", () => {
+  it("lists only files over the default (a file shrunk to the default drops its line)", () => {
     expect(hotspots.default).toBe(200);
-    for (const p of ["src/client.ts", "src/tree.ts", "src/sdk.ts", "scripts/pin.mjs"]) expect(hotspots.budgets[p], p).toBeGreaterThan(hotspots.default);
+    for (const [p, budget] of Object.entries(hotspots.budgets)) expect(budget, p).toBeGreaterThan(hotspots.default);
   });
 
   it("fails a file over its budget, a new file over the default, and a budget for a removed file", () => {
