@@ -4,10 +4,12 @@
 // (`JSON.stringify(doc, null, 2)` plus a newline), written into `src/sdk.ts` as `CONTRACT_SHA256`.
 //
 //   node scripts/pin.mjs <path-or-url>          copy the document to contracts/public-api.json and regenerate src/sdk.ts
-//   node scripts/pin.mjs --check <path-or-url>  exit 1 when the source differs from the pinned document
+//   node scripts/pin.mjs --check <path-or-url>  exit 1 when the source differs from the pinned document, 2 when it
+//                                               cannot be read (a missing file, a non-2xx answer, not JSON, no PIN_TOKEN)
 //   node scripts/pin.mjs --verify [--root <dir>] exit 1 when src/sdk.ts is not what this script generates from the pin
 //
-// The source is the platform's `contracts/fixtures/v1/public-api.json` or a server's `GET /api/v1/openapi.json`.
+// The source is the platform's `contracts/fixtures/v1/public-api.json` (a path, or its GitHub API contents URL with
+// PIN_TOKEN, as `.github/workflows/fixtures-check.yml` reads it) or a server's `GET /api/v1/openapi.json`.
 import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -24,9 +26,26 @@ export function sha256(text) {
   return createHash("sha256").update(text).digest("hex");
 }
 
+// The nightly `fixtures-check` reads the platform's private repo through the GitHub API with PIN_TOKEN (contents: read).
+// The token goes to that host only, never to a server's openapi.json. In CI a GitHub API source without it is red: an
+// unauthenticated read of a private repo answers 404, which must never be taken for the document.
+const GITHUB_API = "api.github.com";
+
 async function readSource(source) {
-  const text = /^https?:\/\//.test(source) ? await (await fetch(source, { redirect: "error" })).text() : readFileSync(source, "utf8");
-  return JSON.parse(text);
+  if (!/^https?:\/\//.test(source)) return JSON.parse(readFileSync(source, "utf8"));
+  const url = new URL(source);
+  const headers = {};
+  if (url.protocol === "https:" && url.host === GITHUB_API) {
+    const token = process.env.PIN_TOKEN;
+    if (token) headers.Authorization = `Bearer ${token}`;
+    else if (process.env.CI || process.env.GITHUB_ACTIONS) throw new Error(`PIN_TOKEN is not set (a token with contents: read on the platform's repo)`);
+    headers.Accept = "application/vnd.github.raw+json";
+    headers["X-GitHub-Api-Version"] = "2022-11-28";
+    headers["User-Agent"] = "kliezer-cli-pin";
+  }
+  const res = await fetch(url, { headers, redirect: "error", signal: AbortSignal.timeout(20_000) });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return JSON.parse(await res.text());
 }
 
 // ---- JSON Schema (the subset the document uses) → TypeScript ----
@@ -182,10 +201,17 @@ async function main(argv) {
   const check = args[0] === "--check";
   const source = check ? args[1] : args[0];
   if (!source) return fail("usage: node scripts/pin.mjs [--check] <path-or-url> | --verify [--root <dir>]");
-  const text = canonical(await readSource(source));
+  let text;
+  try {
+    text = canonical(await readSource(source));
+  } catch (e) {
+    process.stderr.write(`pin: cannot read ${source}: ${e instanceof Error ? e.message : e}\n`);
+    process.exitCode = 2;
+    return;
+  }
   if (check) {
     const pinned = readFileSync(join(root, DOC), "utf8");
-    if (pinned !== text) return fail(`${source} differs from the pin (${sha256(pinned)} → ${sha256(text)}): re-pin with node scripts/pin.mjs ${source}`);
+    if (pinned !== text) return fail(`${source} differs from the pinned ${DOC} (${sha256(pinned)} → ${sha256(text)}): re-pin with node scripts/pin.mjs ${source}`);
     process.stdout.write(`pin: ${source} matches the pin (sha256 ${sha256(text)})\n`);
     return;
   }

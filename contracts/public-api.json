@@ -1986,7 +1986,7 @@
         }
       },
       "E422": {
-        "description": "`idempotency_mismatch`: the same Idempotency-Key with another operation, project, query or body",
+        "description": "`idempotency_mismatch`: the same Idempotency-Key with another operation, project, query or body; `off_topic`: a message that is not about building the app, not run and not charged (`class`: `off_topic`, `prohibited` or `support`; `warned`: repeats will pause the chat)",
         "content": {
           "application/json": {
             "schema": {
@@ -1999,7 +1999,8 @@
                 "code": {
                   "type": "string",
                   "examples": [
-                    "idempotency_mismatch"
+                    "idempotency_mismatch",
+                    "off_topic"
                   ]
                 }
               }
@@ -2008,7 +2009,7 @@
         }
       },
       "E429": {
-        "description": "`rate_limited`: 120 requests a minute per credential; a push: 20 an hour per project, 60 per workspace (failed ones counted), 2 running per workspace (Retry-After, seconds)",
+        "description": "`rate_limited`: 120 requests a minute per credential; a push: 20 an hour per project, 60 per workspace (failed ones counted), 2 running per workspace (Retry-After, seconds); `chat_cooldown`: a send while the chat is paused after repeated off-topic messages (`resets_at`)",
         "headers": {
           "Retry-After": {
             "description": "Seconds to wait.",
@@ -2029,7 +2030,8 @@
                 "code": {
                   "type": "string",
                   "examples": [
-                    "rate_limited"
+                    "rate_limited",
+                    "chat_cooldown"
                   ]
                 }
               }

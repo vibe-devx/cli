@@ -1,7 +1,7 @@
 ---
 summary: CLI layout — the @kliezer/cli package and its kli bin (alias kliezer) (src/index.ts, built to dist/), the commands, the client, the stored key, the SDK pinned from the platform's OpenAPI document, and the tests and CI (ci, risk-review) that hold it
-covers: [package.json, package-lock.json, tsconfig.json, tsconfig.build.json, src/, test/, contracts/, scripts/, .github/workflows/ci.yml, .github/workflows/risk-review.yml, .github/workflows/risk-review-gate.yml, .github/workflows/release.yml, .github/risk-paths.json, .cursor/BUGBOT.md, README.md]
-updated: 2026-12-03
+covers: [package.json, package-lock.json, tsconfig.json, tsconfig.build.json, src/, test/, contracts/, scripts/, .github/workflows/ci.yml, .github/workflows/fixtures-check.yml, .github/workflows/risk-review.yml, .github/workflows/risk-review-gate.yml, .github/workflows/release.yml, .github/risk-paths.json, .cursor/BUGBOT.md, README.md]
+updated: 2026-12-09
 ---
 # CLI architecture
 
@@ -36,7 +36,13 @@ platform's public API, `/api/v1` (C28 D4, the credential-only mount). It is publ
   `contracts/public-api.json` (the platform's `contracts/fixtures/v1/public-api.json`, contract 6): the schemas as types
   and `createSdk(transport)` with one function per `operationId`. The document has no version that moves with it, so the
   pin is the SHA-256 of its canonical JSON, `CONTRACT_SHA256`. Re-pin with `npm run pin -- <path-or-url>` (the platform's
-  fixture or a server's `/api/v1/openapi.json`); `node scripts/pin.mjs --check <source>` compares a source with the pin.
+  fixture or a server's `/api/v1/openapi.json`); `node scripts/pin.mjs --check <source>` compares a source with the pin:
+  exit 1 when it differs, 2 when it cannot be read (a missing file, a non-2xx answer, not JSON, or a GitHub API source in
+  CI without `PIN_TOKEN`; the token is sent to `api.github.com` only). `.github/workflows/fixtures-check.yml` (hub
+  C39-F5-CL-g60) runs it against the platform's `main` every night, by hand and on `workflow_dispatch` (inputs `owner`,
+  `sha`, read by nothing): no `pull_request` trigger, checkout of `main`, the token `FIXTURES_DISPATCH_TOKEN` a secret of
+  the `fixtures` environment limited to `main`. Red until that environment and secret exist, and whenever the platform's
+  document moves on: re-pin and say in the PR what changed for a CLI user.
 - `<project>` (`pull`, `dev`; CL-g2, `src/find-project.ts`): an argument of an id's characters is read as an id first;
   on the API's 404, and for any other argument (so `..` never reaches a URL), the whole name is matched in any case over
   every page of the project list. Several matches are listed with their ids and nothing is done. A refusal that is not a
@@ -89,11 +95,13 @@ platform's public API, `/api/v1` (C28 D4, the credential-only mount). It is publ
   unknown-command refusal and the shebang.
 - `test/credentials.test.ts` (modes, symlinks, an unwritable config directory), `test/client.test.ts` (the host, redirects,
   `Retry-After`, refusals, HTML answers, masking) and `test/pin.test.ts` (the hash, no hand edits to `src/sdk.ts`, a changed
-  document fails until re-pinned).
+  document fails until re-pinned, `--check` red on a differing or unreadable source).
 - `test/structure.test.ts`: no file in `src/commands/` imports another command.
 - `test/workflows.test.ts` (hub C39-F2-CL-1, AC12): every third-party `uses:` in `.github/workflows/` is pinned to a full
   commit SHA with the tag in a comment (`actions/checkout@<sha> # v4.4.0`, the SHAs the other repos pin); local `./…` and
   `vibe-devx/*` references may stay on a branch. A Dependabot or by-hand bump changes the SHA and the comment together.
+  It also holds `fixtures-check.yml` to its token rules: dispatch and schedule only, `ref: main`, the `fixtures`
+  environment, no input read (C39-F5-CL-g60).
 - `test/dev.test.ts` runs `dev` with the programs faked (`ctx.spawn`, `ask`, `onInterrupt`): the Admin and Editor paths,
   the environment npm and Vite get, the pull, Ctrl-C.
 - `test/pull.test.ts` and `test/push.test.ts` run the commands with a test context (`testContext`) against
