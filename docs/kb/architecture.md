@@ -96,7 +96,13 @@ platform's public API, `/api/v1` (C28 D4, the credential-only mount). It is publ
 - `test/credentials.test.ts` (modes, symlinks, an unwritable config directory), `test/client.test.ts` (the host, redirects,
   `Retry-After`, refusals, HTML answers, masking) and `test/pin.test.ts` (the hash, no hand edits to `src/sdk.ts`, a changed
   document fails until re-pinned, `--check` red on a differing or unreadable source).
-- `test/structure.test.ts`: no file in `src/commands/` imports another command.
+- `test/structure.test.ts`: no file in `src/commands/` imports another command, and no file in `src/` or `scripts/`
+  passes its line budget in `.hotspots.json` (a `default` of 200 and a budget per file over it; budgets only go down, a
+  budget for a removed file fails; raising one needs the lead's review; a re-pin that grows the generated `src/sdk.ts`
+  raises its budget in the same PR) (hub C39-F5-CL-g69).
+- One temp root per run: `vitest.config.ts` names `vitest.global-setup.ts`, which makes a fresh `kliezer-run-*` folder,
+  sets `TMPDIR` to it (the workers and the bins they spawn inherit it, so every `mkdtempSync(join(tmpdir(), …))` lands
+  there) and removes it when the run ends; `test/tmp-root.test.ts` holds it.
 - `test/workflows.test.ts` (hub C39-F2-CL-1, AC12): every third-party `uses:` in `.github/workflows/` is pinned to a full
   commit SHA with the tag in a comment (`actions/checkout@<sha> # v4.4.0`, the SHAs the other repos pin); local `./…` and
   `vibe-devx/*` references may stay on a branch. A Dependabot or by-hand bump changes the SHA and the comment together.
