@@ -1,0 +1,41 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended", ":dependencyDashboard", "helpers:pinGitHubActionDigests"],
+  "timezone": "Etc/UTC",
+  "schedule": ["* 5-10 * * 1"],
+  "automerge": false,
+  "platformAutomerge": false,
+  "prConcurrentLimit": 2,
+  "prHourlyLimit": 0,
+  "osvVulnerabilityAlerts": true,
+  "vulnerabilityAlerts": {
+    "enabled": true,
+    "schedule": ["at any time"],
+    "groupName": null,
+    "dependencyDashboardApproval": false,
+    "automerge": false,
+    "labels": ["security"]
+  },
+  "lockFileMaintenance": {
+    "enabled": true,
+    "schedule": ["* 5-10 1 * *"]
+  },
+  "packageRules": [
+    {
+      "description": "One grouped PR a week for every non-major update.",
+      "matchUpdateTypes": ["minor", "patch", "pin", "digest", "pinDigest"],
+      "groupName": "weekly non-major",
+      "groupSlug": "weekly-non-major"
+    },
+    {
+      "description": "Majors: one PR each, opened only from the dependency dashboard.",
+      "matchUpdateTypes": ["major"],
+      "dependencyDashboardApproval": true
+    },
+    {
+      "description": "Runtime dependencies of the published package reach users' machines: one PR each, outside the weekly group.",
+      "matchDepTypes": ["dependencies"],
+      "groupName": null
+    }
+  ]
+}
