@@ -21,7 +21,7 @@ kli login
 ```
 
 `login` asks for the key (the input is hidden), checks it and stores it in `~/.config/kliezer/credentials.json`, readable
-by you only. In CI, set `KLIEZER_API_KEY` instead; it wins over the stored key. The key is never printed or logged.
+by you only. In CI, set `KLIEZER_API_KEY` instead; it wins over the stored key (for another host, also set `KLIEZER_HOST`: the stored host is not used). The key is never printed or logged.
 
 ## Commands
 

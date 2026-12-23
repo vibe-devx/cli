@@ -1,7 +1,7 @@
 ---
 summary: CLI layout — the @kliezer/cli package and its kli bin (alias kliezer) (src/index.ts, built to dist/), the commands, the client, the stored key, the SDK pinned from the platform's OpenAPI document, and the tests and CI (ci, risk-review) that hold it
-covers: [package.json, package-lock.json, tsconfig.json, tsconfig.build.json, src/, test/, contracts/, scripts/, .github/workflows/ci.yml, .github/workflows/fixtures-check.yml, .github/workflows/risk-review.yml, .github/workflows/risk-review-gate.yml, .github/workflows/release.yml, .github/risk-paths.json, .cursor/BUGBOT.md, README.md]
-updated: 2026-12-09
+covers: [package.json, package-lock.json, tsconfig.json, tsconfig.build.json, src/, test/, contracts/, scripts/, .github/workflows/ci.yml, .github/workflows/fixtures-check.yml, .github/workflows/risk-review.yml, .github/workflows/risk-review-gate.yml, .github/workflows/release.yml, .github/risk-paths.json, .cursor/BUGBOT.md, README.md, .hotspots.json, vitest.config.ts, vitest.global-setup.ts, renovate.json]
+updated: 2026-12-23
 ---
 # CLI architecture
 
@@ -122,7 +122,7 @@ platform's public API, `/api/v1` (C28 D4, the credential-only mount). It is publ
   kept in step by hand (cli is public, and a public repo cannot call a private repo's reusable workflow); the copy still runs the
   hub's `scripts/risk-review.mjs`, checked out with the secret `HUB_READ_TOKEN`. A change to the hub's gate is copied here too; a PR changing a path in
   `.github/risk-paths.json` (the key's files, and since CL-3 pull, push, `tree.ts`, `archive.ts` and `project-file.ts`; since CL-4
-  `pull-project.ts`; since CL-5 `dev.ts` and `scripts/release-guard.mjs`; since CL-g2 `find-project.ts`) stays red until the lead adds `lead-reviewed` for its head. Required checks on `main`: `ci` and
+  `pull-project.ts`; since CL-5 `dev.ts` and `scripts/release-guard.mjs`; since CL-g2 `find-project.ts`; also `.github/`, `package.json` and `package-lock.json`) stays red until the lead adds `lead-reviewed` for its head. Required checks on `main`: `ci` and
   `risk-review / risk-review` (branch protection is the PO's setting).
 
 ## Release

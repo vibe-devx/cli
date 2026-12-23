@@ -6,7 +6,7 @@ Cross-repo hub KB and cycle task specs live in `vibe-devx/apps` (`gh api -H 'Acc
 ## Blocking invariants
 
 1. **The API key never leaks (`src/credentials.ts`, `src/client.ts`, `src/commands/`):**
-   - The key is never written to stdout, stderr, a log, an error message or a URL; it goes only in the `Authorization` header and only to the API host the builder signed in to (a redirect to another host drops it).
+   - The key is never written to stdout, stderr, a log, an error message or a URL; it goes only in the `Authorization` header and only to the API host the builder signed in to (a redirect is never followed).
    - It is stored only in `~/.config/kliezer/credentials.json`, created with mode 0600 (never widened by a later write), or read from `KLIEZER_API_KEY`.
 
 2. **Only the public API (`src/client.ts`):**
