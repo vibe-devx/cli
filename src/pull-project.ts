@@ -136,7 +136,7 @@ async function pullInto(
   const plan = planPull(root, owner, record, hashes, files.get(".gitignore"));
   const names = (paths: string[]) => paths.map((p) => `  ${printable(p)}\n`).join("");
   if (plan.changed.length && !force) {
-    const why = record ? "you changed these files since kli last wrote or pushed them" : "this folder has no record of the files kli wrote (an older kli kept none), and these files differ from the project's";
+    const why = record ? "you changed these files since kli last wrote or pushed them (or a pull was cut off while it wrote one)" : "this folder has no record of the files kli wrote (an older kli kept none), and these files differ from the project's";
     throw new TreeError(`${why}; the pull would write over them, so nothing was changed:\n${names(plan.changed)}Copy your changes elsewhere, then pull again with --force to write over these files`);
   }
 
@@ -148,12 +148,14 @@ async function pullInto(
   // one or the other, so the next pull still knows its own. The removals before the writes: on a case-insensitive disk
   // `Old.jsx` written over `old.jsx` is one file.
   writeRecord(root, plan.during);
-  for (const path of [...plan.recased, ...plan.remove]) removePulled(root, path);
+  for (const path of [...plan.recased, ...plan.blocking]) removePulled(root, path);
+  for (const path of plan.remove) removePulled(root, path, record?.pulled.get(path));
   for (const f of listing.files) writeInside(root, f.path, files.get(f.path)!, executable.has(f.path) ? 0o755 : 0o644);
   writeRecord(root, plan.after);
   writeProjectFile(root, { ...owner, base_version: version });
   ctx.status?.("");
   ctx.out(`Pulled ${printable(project.name)} at ${version.slice(0, 7)}: ${listing.files.length} files into ${root}\n`);
+  if (plan.changed.length) ctx.out(`Wrote over ${plan.changed.length} files with changes of your own, or that kli did not write:\n${names(plan.changed)}`);
   if (plan.remove.length) ctx.out(`Removed ${plan.remove.length} files that the project no longer has:\n${names(plan.remove)}`);
   if (plan.kept.length) {
     ctx.out(`Kept ${plan.kept.length} files that the project no longer has, because you changed or added them (the next push adds them back unless you delete them):\n${names(plan.kept)}`);

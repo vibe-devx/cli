@@ -11,7 +11,8 @@ import { ApiError, assertSameHost, describeError, MAX_RETRY_AFTER, notTheApi, pr
 import { signedIn, type Context } from "../context.js";
 import { readProjectFile, writeProjectFile } from "../project-file.js";
 import type { Push } from "../sdk.js";
-import { recordPush, sha256 } from "../pull-record.js";
+import { sha256 } from "../pull-record.js";
+import { recordPush } from "../push-record.js";
 import { LIMITS, readTreeFile, TreeError, walkTree } from "../tree.js";
 
 const USAGE = "usage: kli push [dir]";
