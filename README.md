@@ -42,7 +42,7 @@ not changed them since. It keeps and names the ones you changed or added; delete
 them back. Files that `.gitignore` names, and others that `kli push` never sends, stay.
 
 If you changed a file that the pull would write over, `kli pull` changes nothing and lists such files. Copy your changes
-elsewhere, then run it again with `--force`, which writes over them. Changes you already pushed do not count. In a folder
+elsewhere, then run it again with `--force`, which writes over them and names them. Changes you already pushed do not count. In a folder
 that an older version of kli pulled there is no record of what kli wrote, so every file that differs from the project's
 is listed, also one you did not change.
 

@@ -71,12 +71,14 @@ platform's public API, `/api/v1` (C28 D4, the credential-only mount). It is publ
   rewrote (`src/note-install.ts`), unless the person had changed it or `package.json` before.
   Before the first change the record is written with the old and the new hashes, so a pull cut off half way still knows
   its files (one cut off in the middle of a write counts as changed); removals come before writes, for a rename in case only. A
-  push that landed records what it sent, after `project.json`; a failure there is a warning. No record (an older kli, another project or host, or not readable): nothing is
+  push that landed records what it sent (`src/push-record.ts`; a pulled file renamed in case only stays `pulled`), after `project.json`; a failure there is a warning. No record (an older kli, another project or host, or not readable): nothing is
   removed, and the pull says so.
   A file of the version that is on the disk with other bytes than the version's and than any recorded for it is the person's change
   (C39-F8-CL-g227): the pull lists them all and stops before any change, unless `--force`. With no record that is every
-  file that differs. A changed mode alone does not stop it: the head's mode is set. A link or a folder where a file goes
-  refuses the pull before any change, also with `--force`.
+  file that differs. A changed mode alone does not stop it: the head's mode is set. `--force` names the files it wrote over.
+  A file where the version has a folder counts the same way: changed, it stops the pull, and `--force` removes it
+  (C39-F8-CL-g244). A folder where a file goes gives way when the removals empty it; otherwise it, or a link, refuses the
+  pull before any change, also with `--force`.
 - `push [dir]` (CL-3, F4 AC3, hub F3's slice): refused without `.kliezer/project.json`, and on a host that is not the key's
   (`assertSameHost`). `walkTree` leaves out exactly the builder's `pushSkipped` (`tree.ts`, as
   `apps/api/src/push.ts`: `dist/` at the root; `.git`, `node_modules`, `.kliezer` anywhere; a last segment `.env*`; the
@@ -138,7 +140,7 @@ platform's public API, `/api/v1` (C28 D4, the credential-only mount). It is publ
   kept in step by hand (cli is public, and a public repo cannot call a private repo's reusable workflow); the copy still runs the
   hub's `scripts/risk-review.mjs`, checked out with the secret `HUB_READ_TOKEN`. A change to the hub's gate is copied here too; a PR changing a path in
   `.github/risk-paths.json` (the key's files, and since CL-3 pull, push, `tree.ts`, `archive.ts` and `project-file.ts`; since CL-4
-  `pull-project.ts`; since C39-F8-CL-g226 `pull-record.ts`; since CL-5 `dev.ts` and `scripts/release-guard.mjs`; since CL-g2 `find-project.ts`; also `.github/`, `package.json` and `package-lock.json`) stays red until the lead adds `lead-reviewed` for its head. Required checks on `main`: `ci` and
+  `pull-project.ts`; since C39-F8-CL-g226 `pull-record.ts`, since C39-F8-CL-g244 `push-record.ts`; since CL-5 `dev.ts` and `scripts/release-guard.mjs`; since CL-g2 `find-project.ts`; also `.github/`, `package.json` and `package-lock.json`) stays red until the lead adds `lead-reviewed` for its head. Required checks on `main`: `ci` and
   `risk-review / risk-review` (branch protection is the PO's setting).
 
 ## Release

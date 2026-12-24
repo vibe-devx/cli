@@ -1,13 +1,13 @@
 // What a second `kli pull` does to a folder that has changed on both sides (C39-F8-CL-g226, g227), on the fake API: a file
 // deleted in the project goes when it is still the one a pull wrote, and everything that is the person's stays.
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { pull } from "../src/commands/pull.js";
 import { push } from "../src/commands/push.js";
 import { noteInstall } from "../src/note-install.js";
-import { sha256 } from "../src/pull-record.js";
+import { removePulled, sha256 } from "../src/pull-record.js";
 import { readTarGz, testContext, type FakeApi } from "./fake-api.js";
 import { startProject, state, V1, V2, type ProjectState } from "./fake-project.js";
 
@@ -159,6 +159,76 @@ describe("C39-F8-CL-g226: a file deleted in the project", () => {
     expect(t.err.join("")).toContain("The push landed, but .kliezer/files.json could not be written");
   });
 
+  it("a changed file that became a folder in the project stops the pull and is named; --force replaces it", async () => {
+    await pulledAt({ a: "x", "z.txt": "z" });
+    write("a", "mine");
+    head(V2, { "a/b.txt": "y", "a/c.txt": "c", "z.txt": "z2" });
+    await expect(again()).rejects.toThrow(/you changed these files.*nothing was changed:\n {2}a\nCopy/);
+    expect([read("a"), read("z.txt")]).toEqual(["mine", "z"]);
+    expect(await again("--force")).toMatch(/files into .*\nWrote over 1 files.*\n {2}a\n$/);
+    expect([read("a/b.txt"), read("a/c.txt")]).toEqual(["y", "c"]);
+  });
+
+  it("a file the person made and pushed that became a folder in the project is replaced: the project has their bytes", async () => {
+    await pulledAt({ "z.txt": "z" });
+    write("a", "mine");
+    await send();
+    head(V3, { "a/b.txt": "y", "z.txt": "z" });
+    expect(await again()).not.toMatch(/Kept|Wrote over/);
+    expect(read("a/b.txt")).toBe("y");
+  });
+
+  it("a folder that became a file in the project is replaced when only pulled files were in it", async () => {
+    await pulledAt({ "d/x.txt": "x", "d/e/y.txt": "y" });
+    head(V2, { d: "file" });
+    await again();
+    expect(read("d")).toBe("file");
+  });
+
+  it("a folder that became a file in the project refuses the pull while a file of the person's is in it", async () => {
+    await pulledAt({ "d/x.txt": "x" });
+    write("d/mine.txt", "mine");
+    head(V2, { d: "file" });
+    await expect(again("--force")).rejects.toThrow(/d is not a regular file; nothing was changed/);
+    expect([read("d/x.txt"), read("d/mine.txt")]).toEqual(["x", "mine"]);
+  });
+
+  it("a pulled file pushed under a name in another case is still the project's", async () => {
+    await pulledAt({ "a.txt": "a", "File.txt": "f" });
+    renameSync(join(dir, "File.txt"), join(dir, "file.txt"));
+    await send();
+    expect(record().pulled).toHaveProperty("file.txt");
+    head(V3, { "a.txt": "a" });
+    expect(await again()).toContain("Removed 1 files");
+    expect(readdirSync(dir)).not.toContain("file.txt");
+  });
+
+  it("a copy the person pushed beside a pulled file, under a name in another case, is theirs", async (t) => {
+    await pulledAt({ "File.txt": "f" });
+    if (existsSync(join(dir, "file.txt"))) return t.skip(); // the disk ignores case
+    write("file.txt", "f");
+    await send();
+    expect([Object.keys(record().pulled), Object.keys(record().pushed)]).toEqual([["File.txt"], ["file.txt"]]);
+  });
+
+  it("a file in a folder's place that is saved while the pull runs is kept, and the pull stops", async () => {
+    await pulledAt({ "z.txt": "z" });
+    write("a", "mine");
+    await send();
+    head(V3, { "a/b.txt": "y", "z.txt": "z2" });
+    const t = testContext(tmp, api!.host);
+    t.ctx.status = (text) => void (text.includes("writing") && write("a", "saved just now"));
+    await expect(pull(["p_1", "app"], t.ctx)).rejects.toThrow("a was changed while the pull ran; it is kept: pull again");
+    expect([read("a"), read("z.txt")]).toEqual(["saved just now", "z"]);
+  });
+
+  it("a planned file that changed after the plan is not removed", async () => {
+    await pulledAt({ "old.txt": "old" });
+    write("old.txt", "saved just now");
+    expect(removePulled(dir, "old.txt", [sha256(Buffer.from("old"))])).toBe(false);
+    expect(read("old.txt")).toBe("saved just now");
+  });
+
   it("a link put on the way is not followed: the file outside stays", async () => {
     await pulledAt({ "a.txt": "a", "src/old.txt": "old" });
     const outside = join(tmp, "outside");
@@ -224,7 +294,7 @@ describe("C39-F8-CL-g227: a file the person changed", () => {
     expect(["a.txt", "b.txt", "new.txt", "old.txt"].map(read)).toEqual(["a", "my b", "my new", "old"]);
     expect(record()).toEqual(before);
     expect(read(".kliezer/project.json")).toContain(V1);
-    await again("--force");
+    expect(await again("--force")).toContain("Wrote over 2 files with changes of your own, or that kli did not write:\n  b.txt\n  new.txt\n");
     expect(["a.txt", "b.txt", "new.txt"].map(read)).toEqual(["a2", "b2", "theirs"]);
     expect(existsSync(join(dir, "old.txt"))).toBe(false);
   });

@@ -1,10 +1,10 @@
 // `.kliezer/files.json` (C39-F8-CL-g226): the SHA-256 of each file as `pull` wrote it and as `push` last sent it, so the
 // next pull can tell the project's files from the person's own. A record proves nothing by itself: a file is removed only
-// when its bytes on the disk are the ones a pull wrote, so a stale, copied or hostile record removes no other content.
+// when its bytes on the disk are the ones the record names, so a stale or copied record removes no other content.
 // No record (an older kli's folder), one of another project or host, or one that cannot be read is `null`: nothing is
 // removed on it. Paths are checked again (`badPath`) and links are never followed.
 import { createHash } from "node:crypto";
-import { lstatSync, readFileSync, rmdirSync, unlinkSync, type Stats } from "node:fs";
+import { lstatSync, readdirSync, readFileSync, rmdirSync, unlinkSync, type Stats } from "node:fs";
 import { join } from "node:path";
 import { readKliezerFile, writeKliezerFile } from "./project-file.js";
 import { badPath, ignoredBy, parseGitignore, pushSkipped, TreeError } from "./tree.js";
@@ -54,7 +54,7 @@ export function writeRecord(root: string, r: PullRecord): void {
   writeKliezerFile(root, NAME, { ...r, pulled: Object.fromEntries(r.pulled), pushed: Object.fromEntries(r.pushed) });
 }
 
-function stat(file: string): Stats | null {
+export function stat(file: string): Stats | null {
   try {
     return lstatSync(file);
   } catch (err) {
@@ -63,15 +63,22 @@ function stat(file: string): Stats | null {
   }
 }
 
+/** One file under two names: a rename in case only, on a disk that ignores case. */
+export function sameFile(root: string, p: string, q: string): boolean {
+  const [a, b] = [stat(join(root, p)), stat(join(root, q))];
+  return a !== null && b !== null && a.ino === b.ino && a.dev === b.dev;
+}
+
 /** The hash of the regular file at `path`, null when nothing is there; anything else on the way or at it is a TreeError.
- * A path in `gone` counts as already removed. */
-function onDisk(root: string, path: string, gone: ReadonlySet<string> = new Set()): string | null {
+ * A path in `gone` counts as already removed; `blocked` is told of a regular file where a folder goes, instead. */
+function onDisk(root: string, path: string, gone: ReadonlySet<string> = new Set(), blocked?: (file: string) => void): string | null {
   const parts = path.split("/");
   for (let i = 1; i <= parts.length; i++) {
     const at = parts.slice(0, i).join("/");
     const st = gone.has(at) ? null : stat(join(root, at));
     if (!st) return null;
     if (st.isSymbolicLink()) throw new TreeError(`${join(root, at)} is a link; nothing is written through it`);
+    if (i < parts.length && st.isFile() && blocked) return blocked(at), null;
     if (i < parts.length && !st.isDirectory()) throw new TreeError(`${join(root, at)} is not a folder; nothing was changed`);
     if (i === parts.length && !st.isFile()) throw new TreeError(`${join(root, at)} is not a regular file; nothing was changed`);
   }
@@ -87,6 +94,8 @@ export interface PullPlan {
   recased: string[];
   /** Files on the disk that the version would write other bytes over, and that no pull or push recorded as they are. */
   changed: string[];
+  /** Files (path → hash) where the version has a folder, not in `remove`: they go too (`changed` names those with changes). */
+  blocking: Map<string, string | null>;
   /** The record while the files are written, and after. */
   during: PullRecord;
   after: PullRecord;
@@ -95,7 +104,7 @@ export interface PullPlan {
 /** What pulling the version `head` (path → hash) does to the folder; reads only. Throws when a link, a folder or another
  * non-regular file is where a file of the version goes. */
 export function planPull(root: string, owner: Owner, record: PullRecord | null, head: ReadonlyMap<string, string>, gitignore: Uint8Array | undefined): PullPlan {
-  const plan = { remove: [] as string[], kept: [] as string[], recased: [] as string[], changed: [] as string[] };
+  const plan = { remove: [] as string[], kept: [] as string[], recased: [] as string[], changed: [] as string[], blocking: new Map<string, string | null>() };
   const pulled = record?.pulled ?? new Map<string, string[]>();
   const pushed = record?.pushed ?? new Map<string, string[]>();
 
@@ -126,8 +135,7 @@ export function planPull(root: string, owner: Owner, record: PullRecord | null, 
     }
     if (sha === null) continue;
     const other = inHead.get(path.toLowerCase());
-    const [a, b] = [stat(join(root, path)), other === undefined ? null : stat(join(root, other))];
-    if (a && b && a.ino === b.ino && a.dev === b.dev) {
+    if (other !== undefined && sameFile(root, path, other)) {
       plan.recased.push(path);
       continue;
     }
@@ -144,8 +152,22 @@ export function planPull(root: string, owner: Owner, record: PullRecord | null, 
   // By the lower-cased path: on a case-insensitive disk the file may be there under the name an earlier version had.
   const known = new Set([pulled, pushed].flatMap((m) => [...m].flatMap(([p, list]) => list.map((sha) => `${sha} ${p.toLowerCase()}`))));
   const gone = new Set(plan.remove);
+  const parents = new Set(plan.remove.flatMap((p) => p.split("/").slice(0, -1).map((_, i, a) => a.slice(0, i + 1).join("/"))));
+  // The deepest first: a folder the removals leave empty goes with them (`removePulled`).
+  for (const dir of [...parents].sort((a, b) => b.length - a.length)) {
+    const st = stat(join(root, dir));
+    if (st?.isDirectory() && readdirSync(join(root, dir)).every((n) => gone.has(`${dir}/${n}`))) gone.add(dir);
+  }
+  const block = (file: string) => {
+    if (plan.blocking.has(file)) return;
+    const sha = onDisk(root, file);
+    plan.blocking.set(file, sha);
+    if (!known.has(`${sha} ${file.toLowerCase()}`)) plan.changed.push(file);
+    for (const p of plan.kept.filter((k) => sameFile(root, k, file))) plan.kept.splice(plan.kept.indexOf(p), 1);
+    for (const p of [...stay].filter((k) => sameFile(root, k, file))) stay.delete(p);
+  };
   for (const [path, want] of head) {
-    const sha = onDisk(root, path, gone);
+    const sha = onDisk(root, path, gone, block);
     if (sha !== null && sha !== want && !known.has(`${sha} ${path.toLowerCase()}`)) plan.changed.push(path);
   }
 
@@ -159,28 +181,20 @@ export function planPull(root: string, owner: Owner, record: PullRecord | null, 
   };
 }
 
-/** Removes a file `planPull` named, and the folders that leaves empty. */
-export function removePulled(root: string, path: string): void {
-  if (onDisk(root, path) === null) return;
+/** Removes a file `planPull` named, and the folders that leaves empty. With `hashes`, only while its bytes are one of
+ * them: a file saved since the plan stays, and the answer is false. */
+export function removePulled(root: string, path: string, hashes?: (string | null)[]): boolean {
+  const sha = onDisk(root, path);
+  if (sha === null) return true;
+  if (hashes && !hashes.includes(sha)) return false;
   unlinkSync(join(root, path));
   const parts = path.split("/");
   while (parts.pop() !== undefined && parts.length) {
     try {
       rmdirSync(join(root, ...parts));
     } catch {
-      return; // not empty
+      return true; // not empty
     }
   }
-}
-
-/** After a push of `sent` (path → hash) landed: those bytes are the project's. A file the push left out keeps its entry
- * while it is there; one the person deleted loses it, so one they make there later is their own. */
-export function recordPush(root: string, owner: Owner, sent: ReadonlyMap<string, string>): void {
-  const old = readRecord(root, owner);
-  const names = new Set([...sent.keys()].map((p) => p.toLowerCase()));
-  const rest = (m?: Map<string, string[]>) => [...(m ?? [])].filter(([p]) => !names.has(p.toLowerCase()) && stat(join(root, p)));
-  const pulled = new Map(rest(old?.pulled));
-  const pushed = new Map(rest(old?.pushed));
-  for (const [path, sha] of sent) (old?.pulled.get(path)?.includes(sha) ? pulled : pushed).set(path, [sha]);
-  writeRecord(root, { project_id: owner.project_id, host: owner.host, pulled, pushed });
+  return true;
 }
