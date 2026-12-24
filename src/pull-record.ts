@@ -101,10 +101,16 @@ export function planPull(root: string, owner: Owner, record: PullRecord | null, 
 
   // A file push leaves out is never removed: no push brings it back. By the folder's .gitignore or the version's.
   const mine = stat(join(root, ".gitignore"))?.isFile() ? readFileSync(join(root, ".gitignore"), "utf8") : "";
-  const rules = [mine, Buffer.from(gitignore ?? []).toString("utf8")].map(parseGitignore);
+  // A pattern that cannot be read (`[a-Z]`) could name any file: then none is removed. The next push says what is wrong.
+  let rules: ReturnType<typeof parseGitignore>[] | null = null;
+  try {
+    rules = [mine, Buffer.from(gitignore ?? []).toString("utf8")].map(parseGitignore);
+  } catch (err) {
+    if (!(err instanceof SyntaxError)) throw err;
+  }
   const leftOut = (path: string) => {
     const parts = path.split("/");
-    return pushSkipped(path) || rules.some((r) => parts.some((_, i) => ignoredBy(r, parts.slice(0, i + 1).join("/"), i < parts.length - 1)));
+    return !rules || pushSkipped(path) || rules.some((r) => parts.some((_, i) => ignoredBy(r, parts.slice(0, i + 1).join("/"), i < parts.length - 1)));
   };
 
   const inHead = new Map([...head.keys()].map((p) => [p.toLowerCase(), p]));

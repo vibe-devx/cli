@@ -85,8 +85,12 @@ export async function push(args: string[], ctx: Context): Promise<void> {
     throw explained(String(code), String(message), fields, pf.project_id, client.host) ?? new Error(`${printable(String(message))} (${printable(String(code))})`);
   }
   if (typeof result.version !== "string" || !/^[0-9a-f]{40}$/.test(result.version)) throw notTheApi(client.host, `/projects/${pf.project_id}/push/${operation}`);
-  recordPush(root, pf, new Map(entries.map((e) => [e.path, sha256(e.data)])));
   writeProjectFile(root, { ...pf, base_version: result.version });
+  try {
+    recordPush(root, pf, new Map(entries.map((e) => [e.path, sha256(e.data)])));
+  } catch (err) {
+    ctx.err(`The push landed, but .kliezer/files.json could not be written (${printable((err as Error).message)}): the next pull may list files you pushed as changed.\n`);
+  }
   ctx.out(`Pushed version ${result.version.slice(0, 7)} (${result.files_changed ?? 0} files changed)\n`);
   if (result.preview_url) ctx.out(`Preview: ${printable(result.preview_url)}\n`);
   if (Array.isArray(result.frozen_changed) && result.frozen_changed.length) {

@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { pull } from "../src/commands/pull.js";
 import { push } from "../src/commands/push.js";
+import { noteInstall } from "../src/note-install.js";
 import { sha256 } from "../src/pull-record.js";
 import { readTarGz, testContext, type FakeApi } from "./fake-api.js";
 import { startProject, state, V1, V2, type ProjectState } from "./fake-project.js";
@@ -141,6 +142,23 @@ describe("C39-F8-CL-g226: a file deleted in the project", () => {
     expect(read("a/b.txt")).toBe("y");
   });
 
+  it("a .gitignore pattern that cannot be read does not stop a pull; then nothing is removed", async () => {
+    await pulledAt({ "a.txt": "a", "old.txt": "old", ".gitignore": "[a-Z]*.log\n" });
+    head(V2, { "a.txt": "a2", ".gitignore": "[a-Z]*.log\n" });
+    await again();
+    expect([read("a.txt"), read("old.txt")]).toEqual(["a2", "old"]);
+  });
+
+  it("a push that landed keeps its version when the record cannot be written, and says so", async () => {
+    await pulledAt({ "a.txt": "a" });
+    rmSync(join(dir, ".kliezer/files.json"));
+    mkdirSync(join(dir, ".kliezer/files.json"));
+    const t = testContext(tmp, api!.host);
+    await push(["app"], t.ctx);
+    expect(read(".kliezer/project.json")).toContain(V2);
+    expect(t.err.join("")).toContain("The push landed, but .kliezer/files.json could not be written");
+  });
+
   it("a link put on the way is not followed: the file outside stays", async () => {
     await pulledAt({ "a.txt": "a", "src/old.txt": "old" });
     const outside = join(tmp, "outside");
@@ -231,6 +249,23 @@ describe("C39-F8-CL-g227: a file the person changed", () => {
     expect(read("a.txt")).toBe("a");
     await again("--force");
     expect(read("a.txt")).toBe("a2");
+  });
+
+  it("a lock file that dev's npm install rewrote is not the person's change; one they changed before is", async () => {
+    await pulledAt({ "package.json": "{}", "package-lock.json": "lock" });
+    const owner = { project_id: "p_1", host: api!.host };
+    let done = noteInstall(dir, owner);
+    write("package-lock.json", "npm's");
+    done();
+    head(V2, { "package.json": "{}", "package-lock.json": "lock2" });
+    await again();
+    expect(read("package-lock.json")).toBe("lock2");
+    write("package.json", "mine");
+    done = noteInstall(dir, owner);
+    write("package-lock.json", "with my dependency");
+    done();
+    head(V3, { "package.json": "{}", "package-lock.json": "lock3" });
+    await expect(again()).rejects.toThrow(/changed:\n {2}package-lock\.json\n {2}package\.json\nCopy|changed:\n {2}package\.json\n {2}package-lock\.json\nCopy/);
   });
 
   it("an edited file renamed in case only in the project is not lost", async () => {

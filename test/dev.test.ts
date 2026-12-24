@@ -1,13 +1,14 @@
 // `kliezer dev` (C28-F4-CL-4; hub C28 F4 AC4, D8) against the fake API with the programs faked: the Admin path (asked,
 // then local dev on), the Editor message, the environment npm and Vite get (VITE_API_URL from the code zip's .env, no
 // key), the pull when the folder is not the project's yet, and Ctrl-C stopping Vite.
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { dev, runtimeUrl } from "../src/commands/dev.js";
 import type { Child, Context, Exit } from "../src/context.js";
 import { readProjectFile, writeProjectFile } from "../src/project-file.js";
+import { sha256 } from "../src/pull-record.js";
 import { KEY, me, testContext, type FakeApi, type Handler } from "./fake-api.js";
 import { startProject, state, V1, type ProjectState } from "./fake-project.js";
 
@@ -219,6 +220,19 @@ describe("dev", () => {
     t.ctx.cwd = join(tmp, "app");
     await expect(dev([], t.ctx)).rejects.toThrow("npm install stopped with the signal SIGKILL");
     expect(t.spawned).toHaveLength(1);
+  });
+
+  it("records the lock file npm install rewrote (C39-F8-CL-g227)", async () => {
+    await startDev("editor", state({ "package.json": "{}", "package-lock.json": "lock" }));
+    const t = devContext();
+    const spawn = t.ctx.spawn;
+    t.ctx.spawn = (command, args, o) => {
+      if (args[0] === "install") writeFileSync(join(o.cwd, "package-lock.json"), "npm's");
+      return spawn(command, args, o);
+    };
+    await dev(["p_1", "app"], t.ctx);
+    const record = JSON.parse(readFileSync(join(tmp, "app/.kliezer/files.json"), "utf8")) as { pulled: Record<string, string[]> };
+    expect(record.pulled["package-lock.json"]).toEqual([sha256(Buffer.from("lock")), sha256(Buffer.from("npm's"))]);
   });
 
   it("a failed npm install stops before Vite", async () => {

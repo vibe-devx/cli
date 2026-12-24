@@ -39,7 +39,7 @@ The command is `kli`; `kliezer` is the same command under its long name.
 
 A second `kli pull` into the same folder removes the files that were deleted in the project, if kli wrote them and you have
 not changed them since. It keeps and names the ones you changed or added; delete those yourself, or the next push adds
-them back. Files that `.gitignore` names stay.
+them back. Files that `.gitignore` names, and others that `kli push` never sends, stay.
 
 If you changed a file that the pull would write over, `kli pull` changes nothing and lists such files. Copy your changes
 elsewhere, then run it again with `--force`, which writes over them. Changes you already pushed do not count. In a folder

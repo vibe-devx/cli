@@ -65,10 +65,13 @@ platform's public API, `/api/v1` (C28 D4, the credential-only mount). It is publ
 - `.kliezer/files.json` (`src/pull-record.ts`, C39-F8-CL-g226): the SHA-256 of each file as a pull wrote it (`pulled`) and as
   a push sent it (`pushed`, bytes no pull wrote). A pull removes a file the version no longer has only when its bytes are
   the `pulled` ones, no link is on the way, and a push would send it (`pushSkipped` and the root `.gitignore`, the folder's
-  or the version's, leave it). A changed or person-made one is kept, named at every pull, and pushed again unless deleted.
+  or the version's, leave it). A changed one is kept, named at every pull, and pushed again unless deleted; so is
+  one the person made and pushed, until a pull has taken it as the project's (then it is `pulled` like any other). A
+  `.gitignore` pattern that cannot be parsed: nothing is removed. `dev` records the lock file its `npm install`
+  rewrote (`src/note-install.ts`), unless the person had changed it or `package.json` before.
   Before the first change the record is written with the old and the new hashes, so a pull cut off half way still knows
   its files (one cut off in the middle of a write counts as changed); removals come before writes, for a rename in case only. A
-  push that landed records what it sent. No record (an older kli, another project or host, or not readable): nothing is
+  push that landed records what it sent, after `project.json`; a failure there is a warning. No record (an older kli, another project or host, or not readable): nothing is
   removed, and the pull says so.
   A file of the version that is on the disk with other bytes than the version's and than any recorded for it is the person's change
   (C39-F8-CL-g227): the pull lists them all and stops before any change, unless `--force`. With no record that is every
