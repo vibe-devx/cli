@@ -108,7 +108,7 @@ function explain(code: string, message: string, f: Record<string, unknown>, proj
   const head = `${printable(message)} (${printable(code)})`;
   switch (code) {
     case "stale_base":
-      return `${head}. The project has a newer version (${short(f.head)}) than this folder: run kli pull ${project} to take it (it writes over the files that version has; keep your changes elsewhere first), then push again.`;
+      return `${head}. The project has a newer version (${short(f.head)}) than this folder: run kli pull ${project} to take it (it stops if you changed a file it would write over: copy your changes elsewhere, pull with --force, put them back), then push again.`;
     case "checks_failed": {
       const checks = Array.isArray(f.checks) ? (f.checks as Array<{ name?: unknown; ok?: unknown; output?: unknown }>) : [];
       const lines = checks.map((c) => {

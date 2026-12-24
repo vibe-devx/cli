@@ -1,4 +1,4 @@
-// What a second `kli pull` does to a folder that has changed on both sides (C39-F8-CL-g226), on the fake API: a file
+// What a second `kli pull` does to a folder that has changed on both sides (C39-F8-CL-g226, g227), on the fake API: a file
 // deleted in the project goes when it is still the one a pull wrote, and everything that is the person's stays.
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -192,5 +192,63 @@ describe("C39-F8-CL-g226: a file deleted in the project", () => {
     expect(await again()).toContain("Removed 3 files");
     expect(readdirSync(dir).sort()).toEqual([".kliezer", "b.txt"]);
     expect(Object.keys(record().pulled)).toEqual(["b.txt"]);
+  });
+});
+
+describe("C39-F8-CL-g227: a file the person changed", () => {
+  it("stops the pull before anything changes and names every such file, a new one of theirs too; --force goes on", async () => {
+    await pulledAt({ "a.txt": "a", "b.txt": "b", "c.txt": "c", "old.txt": "old" });
+    write("b.txt", "my b");
+    write("new.txt", "my new");
+    const before = record();
+    head(V2, { "a.txt": "a2", "b.txt": "b2", "c.txt": "c", "new.txt": "theirs" });
+    await expect(again()).rejects.toThrow(/you changed these files.*nothing was changed:\n {2}b\.txt\n {2}new\.txt\nCopy/);
+    expect(["a.txt", "b.txt", "new.txt", "old.txt"].map(read)).toEqual(["a", "my b", "my new", "old"]);
+    expect(record()).toEqual(before);
+    expect(read(".kliezer/project.json")).toContain(V1);
+    await again("--force");
+    expect(["a.txt", "b.txt", "new.txt"].map(read)).toEqual(["a2", "b2", "theirs"]);
+    expect(existsSync(join(dir, "old.txt"))).toBe(false);
+  });
+
+  it("the same change on both sides, or a change already pushed, does not stop it", async () => {
+    await pulledAt({ "a.txt": "a", "b.txt": "b" });
+    write("a.txt", "a2");
+    head(V2, { "a.txt": "a2", "b.txt": "b" });
+    await again();
+    write("b.txt", "b2");
+    await send();
+    head(V3, { "a.txt": "a2", "b.txt": "b3" });
+    await again();
+    expect(read("b.txt")).toBe("b3");
+  });
+
+  it("a folder an older kli pulled: every file that differs stops it, also one nobody changed here", async () => {
+    await pulledAt({ "a.txt": "a", "b.txt": "b" });
+    rmSync(join(dir, ".kliezer/files.json"));
+    head(V2, { "a.txt": "a2", "b.txt": "b" });
+    await expect(again()).rejects.toThrow(/no record of the files kli wrote.*\n {2}a\.txt\nCopy/);
+    expect(read("a.txt")).toBe("a");
+    await again("--force");
+    expect(read("a.txt")).toBe("a2");
+  });
+
+  it("an edited file renamed in case only in the project is not lost", async () => {
+    await pulledAt({ "old.jsx": "x" });
+    write("old.jsx", "mine");
+    head(V2, { "Old.jsx": "x" });
+    await again().catch((err: Error) => expect(err.message).toContain("Old.jsx")); // one file on a case-insensitive disk
+    expect(read("old.jsx")).toBe("mine");
+  });
+
+  it.runIf(process.platform !== "win32")("after a pull cut off half way only the person's change stops the next one", async () => {
+    await pulledAt({ "a.txt": "a", "m.txt": "m", "z.txt": "z" });
+    chmodSync(join(dir, "z.txt"), 0o444);
+    head(V2, { "a.txt": "a2", "m.txt": "m2", "z.txt": "z2" });
+    await expect(again()).rejects.toThrow(/EACCES/);
+    chmodSync(join(dir, "z.txt"), 0o644);
+    write("m.txt", "mine");
+    head(V3, { "a.txt": "a3", "m.txt": "m3", "z.txt": "z3" });
+    await expect(again()).rejects.toThrow(/changed:\n {2}m\.txt\nCopy/);
   });
 });

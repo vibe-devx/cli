@@ -22,7 +22,7 @@ const USAGE = `kli ${pkg.version}
   kli logout                remove the stored key
   kli whoami                the workspace, role and key in use
   kli projects              the workspace's projects
-  kli pull <project> [dir]  write the project's files into dir (--force: into a folder that is not empty)
+  kli pull <project> [dir]  write the project's files into dir (--force: write over files you changed, or into another folder that is not empty)
   kli push [dir]            push the pulled folder's files as a new version
   kli dev [<project> [dir]] run the app locally on the project's backend (pulls it first if needed)
 

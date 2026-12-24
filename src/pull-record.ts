@@ -85,6 +85,8 @@ export interface PullPlan {
   kept: string[];
   /** Files the version has under a name in another case, on a disk where both names are one file. */
   recased: string[];
+  /** Files on the disk that the version would write other bytes over, and that no pull or push recorded as they are. */
+  changed: string[];
   /** The record while the files are written, and after. */
   during: PullRecord;
   after: PullRecord;
@@ -93,7 +95,7 @@ export interface PullPlan {
 /** What pulling the version `head` (path → hash) does to the folder; reads only. Throws when a link, a folder or another
  * non-regular file is where a file of the version goes. */
 export function planPull(root: string, owner: Owner, record: PullRecord | null, head: ReadonlyMap<string, string>, gitignore: Uint8Array | undefined): PullPlan {
-  const plan = { remove: [] as string[], kept: [] as string[], recased: [] as string[] };
+  const plan = { remove: [] as string[], kept: [] as string[], recased: [] as string[], changed: [] as string[] };
   const pulled = record?.pulled ?? new Map<string, string[]>();
   const pushed = record?.pushed ?? new Map<string, string[]>();
 
@@ -133,8 +135,13 @@ export function planPull(root: string, owner: Owner, record: PullRecord | null, 
     stay.add(path);
   }
 
-  const gone = new Set([...plan.remove, ...plan.recased]);
-  for (const path of head.keys()) onDisk(root, path, gone);
+  // By the lower-cased path: on a case-insensitive disk the file may be there under the name an earlier version had.
+  const known = new Set([pulled, pushed].flatMap((m) => [...m].flatMap(([p, list]) => list.map((sha) => `${sha} ${p.toLowerCase()}`))));
+  const gone = new Set(plan.remove);
+  for (const [path, want] of head) {
+    const sha = onDisk(root, path, gone);
+    if (sha !== null && sha !== want && !known.has(`${sha} ${path.toLowerCase()}`)) plan.changed.push(path);
+  }
 
   const only = (m: Map<string, string[]>) => new Map([...m].filter(([p]) => stay.has(p)));
   const during = new Map(pulled);

@@ -70,6 +70,10 @@ platform's public API, `/api/v1` (C28 D4, the credential-only mount). It is publ
   its files (one cut off in the middle of a write counts as changed); removals come before writes, for a rename in case only. A
   push that landed records what it sent. No record (an older kli, another project or host, or not readable): nothing is
   removed, and the pull says so.
+  A file of the version that is on the disk with other bytes than the version's and than any recorded for it is the person's change
+  (C39-F8-CL-g227): the pull lists them all and stops before any change, unless `--force`. With no record that is every
+  file that differs. A changed mode alone does not stop it: the head's mode is set. A link or a folder where a file goes
+  refuses the pull before any change, also with `--force`.
 - `push [dir]` (CL-3, F4 AC3, hub F3's slice): refused without `.kliezer/project.json`, and on a host that is not the key's
   (`assertSameHost`). `walkTree` leaves out exactly the builder's `pushSkipped` (`tree.ts`, as
   `apps/api/src/push.ts`: `dist/` at the root; `.git`, `node_modules`, `.kliezer` anywhere; a last segment `.env*`; the
