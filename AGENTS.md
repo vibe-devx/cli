@@ -1,6 +1,6 @@
 # AGENTS.md
 
-The KliEzer command line, npm package `@kliezer/cli` with the bin `kliezer` (hub C28 D9): a builder (person) signs in with
+The KliEzer command line, npm package `@kliezer/cli` with the bin `kli` (alias `kliezer`) (hub C28 D9): a builder (person) signs in with
 an API key and lists, pulls, pushes and runs their apps locally over the platform's public API (`/api/v1`, hub
 `kb/architecture/contracts.md`). TypeScript, ES modules, built with `tsc` to `dist/`; Vitest. Layout:
 `docs/kb/architecture.md`.
@@ -15,7 +15,8 @@ an API key and lists, pulls, pushes and runs their apps locally over the platfor
   Label events run `risk-review.yml` only; `ci.yml` lists none.
 - **Slices:** one command per file in `src/commands/<command>.ts`; the HTTP client in `src/client.ts`; the stored key in
   `src/credentials.ts`; the typed SDK in `src/sdk.ts`, generated from the pinned `contracts/public-api.json`, never
-  edited by hand; tests in `test/`. No shared files.
+  edited by hand; tests in `test/`. A command imports no other command; shared pieces are helpers beside the client in
+  `src/` (`test/structure.test.ts`). Register a new command in `src/index.ts` (`commands` and `USAGE`).
 - **The key is a secret.** It is never printed, logged, put in a URL or sent to any host but the API's. It is stored only
   in `~/.config/kliezer/credentials.json` with mode 0600, or read from `KLIEZER_API_KEY`.
 - **No publish by hand.** Releases go only from a `v*` tag through `.github/workflows/release.yml`, npm trusted
