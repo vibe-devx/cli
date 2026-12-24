@@ -60,8 +60,16 @@ platform's public API, `/api/v1` (C28 D4, the credential-only mount). It is publ
   exists gets the head's mode too (CL-4). Every path is checked first (`src/tree.ts` `badPath`: relative, no `..`, backslash, NUL, `.kliezer/` or `.git/` in any case,
   no name twice in any case), everything is read before anything is written, every folder on the way is `lstat`-checked and
   the file opened `O_NOFOLLOW` (`writeInside`), so a link in the destination is refused, never followed. A destination that is a link is refused; a folder that is not
-  empty and not this project's (its `project_id` and host) is refused without `--force`; files the version lacks are left as they are. Then
+  empty and not this project's (its `project_id` and host) is refused without `--force`; a file of the folder the version lacks is left as it is, unless an earlier pull wrote it (next item). Then
   `src/project-file.ts` writes `.kliezer/project.json` (`project_id`, `base_version`, `host`; not through a link).
+- `.kliezer/files.json` (`src/pull-record.ts`, C39-F8-CL-g226): the SHA-256 of each file as a pull wrote it (`pulled`) and as
+  a push sent it (`pushed`, bytes no pull wrote). A pull removes a file the version no longer has only when its bytes are
+  the `pulled` ones, no link is on the way, and a push would send it (`pushSkipped` and the root `.gitignore`, the folder's
+  or the version's, leave it). A changed or person-made one is kept, named at every pull, and pushed again unless deleted.
+  Before the first change the record is written with the old and the new hashes, so a pull cut off half way still knows
+  its files (one cut off in the middle of a write counts as changed); removals come before writes, for a rename in case only. A
+  push that landed records what it sent. No record (an older kli, another project or host, or not readable): nothing is
+  removed, and the pull says so.
 - `push [dir]` (CL-3, F4 AC3, hub F3's slice): refused without `.kliezer/project.json`, and on a host that is not the key's
   (`assertSameHost`). `walkTree` leaves out exactly the builder's `pushSkipped` (`tree.ts`, as
   `apps/api/src/push.ts`: `dist/` at the root; `.git`, `node_modules`, `.kliezer` anywhere; a last segment `.env*`; the
@@ -110,6 +118,7 @@ platform's public API, `/api/v1` (C28 D4, the credential-only mount). It is publ
   environment, no input read (C39-F5-CL-g60).
 - `test/dev.test.ts` runs `dev` with the programs faked (`ctx.spawn`, `ask`, `onInterrupt`): the Admin and Editor paths,
   the environment npm and Vite get, the pull, Ctrl-C.
+- `test/pull-record.test.ts`: a second pull after changes on both sides (what is removed, kept and named, a cut-off pull).
 - `test/pull.test.ts` and `test/push.test.ts` run the commands with a test context (`testContext`) against
   `test/fake-project.ts`, one project on the fake (files, `415 binary`, the code zip, the push routes); `readTarGz` reads
   the sent body independently of `src/archive.ts`. They cover the abuse cases on paths, links and sizes, the answers, the
@@ -122,7 +131,7 @@ platform's public API, `/api/v1` (C28 D4, the credential-only mount). It is publ
   kept in step by hand (cli is public, and a public repo cannot call a private repo's reusable workflow); the copy still runs the
   hub's `scripts/risk-review.mjs`, checked out with the secret `HUB_READ_TOKEN`. A change to the hub's gate is copied here too; a PR changing a path in
   `.github/risk-paths.json` (the key's files, and since CL-3 pull, push, `tree.ts`, `archive.ts` and `project-file.ts`; since CL-4
-  `pull-project.ts`; since CL-5 `dev.ts` and `scripts/release-guard.mjs`; since CL-g2 `find-project.ts`; also `.github/`, `package.json` and `package-lock.json`) stays red until the lead adds `lead-reviewed` for its head. Required checks on `main`: `ci` and
+  `pull-project.ts`; since C39-F8-CL-g226 `pull-record.ts`; since CL-5 `dev.ts` and `scripts/release-guard.mjs`; since CL-g2 `find-project.ts`; also `.github/`, `package.json` and `package-lock.json`) stays red until the lead adds `lead-reviewed` for its head. Required checks on `main`: `ci` and
   `risk-review / risk-review` (branch protection is the PO's setting).
 
 ## Release

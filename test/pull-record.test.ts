@@ -1,0 +1,196 @@
+// What a second `kli pull` does to a folder that has changed on both sides (C39-F8-CL-g226), on the fake API: a file
+// deleted in the project goes when it is still the one a pull wrote, and everything that is the person's stays.
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { pull } from "../src/commands/pull.js";
+import { push } from "../src/commands/push.js";
+import { sha256 } from "../src/pull-record.js";
+import { readTarGz, testContext, type FakeApi } from "./fake-api.js";
+import { startProject, state, V1, V2, type ProjectState } from "./fake-project.js";
+
+const V3 = "3".repeat(40);
+let tmp: string;
+let dir: string;
+let api: FakeApi | undefined;
+let s: ProjectState;
+let pushed: Buffer | undefined;
+
+beforeEach(() => {
+  tmp = mkdtempSync(join(tmpdir(), "kliezer-record-"));
+  dir = join(tmp, "app");
+  pushed = undefined;
+});
+afterEach(async () => {
+  await api?.close();
+  api = undefined;
+  rmSync(tmp, { recursive: true, force: true });
+});
+
+/** The project at V1 with `files`, pulled into `dir`; a push lands as V2. */
+async function pulledAt(files: Record<string, string>) {
+  s = state(files);
+  api = await startProject(s, {
+    push: ({ seen }) => {
+      pushed = seen.body;
+      s.files = new Map([...readTarGz(seen.body)].map(([p, f]) => [p, f.data]));
+      s.version = V2;
+      return { status: 202, json: { operation: "op_1" } };
+    },
+    getPush: () => ({ json: { state: "done", version: V2, files_changed: 1, preview_url: null, frozen_changed: [], error: null } }),
+  });
+  await again();
+}
+/** The project moves to `version` with `files`. */
+function head(version: string, files: Record<string, string>) {
+  s.version = version;
+  s.files = new Map(Object.entries(files).map(([p, d]) => [p, Buffer.from(d)]));
+}
+async function again(...flags: string[]): Promise<string> {
+  const t = testContext(tmp, api!.host);
+  await pull(["p_1", "app", ...flags], t.ctx);
+  return t.out.join("");
+}
+const send = () => push(["app"], testContext(tmp, api!.host).ctx);
+const read = (path: string) => readFileSync(join(dir, path), "utf8");
+const write = (path: string, text: string) => writeFileSync(join(dir, path), text);
+const record = () => JSON.parse(read(".kliezer/files.json")) as { pulled: Record<string, string[]>; pushed: Record<string, string[]> };
+
+describe("C39-F8-CL-g226: a file deleted in the project", () => {
+  it("goes at the next pull, with the folder it leaves empty, is named, and is not in the next push", async () => {
+    await pulledAt({ "a.txt": "a", "src/pages/Old.jsx": "old", "src/App.jsx": "app" });
+    head(V2, { "a.txt": "a", "src/App.jsx": "app" });
+    expect(await again()).toContain("Removed 1 files that the project no longer has:\n  src/pages/Old.jsx\n");
+    expect(existsSync(join(dir, "src/pages"))).toBe(false);
+    await send();
+    expect([...readTarGz(pushed!).keys()]).toEqual(["a.txt", "src/App.jsx"]);
+  });
+
+  it("stays, and is named at every pull, when the person changed it; also with --force", async () => {
+    await pulledAt({ "a.txt": "a", "old.txt": "old" });
+    write("old.txt", "my work");
+    head(V2, { "a.txt": "a" });
+    expect(await again()).toMatch(/Kept 1 files that the project no longer has.*\n {2}old\.txt\n/);
+    expect(await again("--force")).toContain("Kept 1 files");
+    expect(read("old.txt")).toBe("my work");
+  });
+
+  it("a file of the person's own stays and is not named", async () => {
+    await pulledAt({ "a.txt": "a" });
+    write("mine.txt", "mine");
+    head(V2, { "a.txt": "a2" });
+    const out = await again();
+    expect(out).not.toMatch(/Kept|Removed/);
+    expect(read("mine.txt")).toBe("mine");
+  });
+
+  it("a file the person made and pushed is theirs: kept and named when the project drops it", async () => {
+    await pulledAt({ "a.txt": "a" });
+    write("mine.txt", "mine");
+    await send();
+    head(V3, { "a.txt": "a" });
+    expect(await again()).toMatch(/Kept 1 files.*\n {2}mine\.txt\n/);
+    expect(read("mine.txt")).toBe("mine");
+  });
+
+  it("a pulled file is still removed after a push that sent it unchanged", async () => {
+    await pulledAt({ "a.txt": "a", "old.txt": "old" });
+    write("a.txt", "a2");
+    await send();
+    head(V3, { "a.txt": "a2" });
+    await again();
+    expect(existsSync(join(dir, "old.txt"))).toBe(false);
+  });
+
+  it("a file the person deleted and made again after a push is their own", async () => {
+    await pulledAt({ "a.txt": "a", "old.txt": "old" });
+    rmSync(join(dir, "old.txt"));
+    await send();
+    write("old.txt", "old");
+    await again();
+    expect(read("old.txt")).toBe("old");
+  });
+
+  it("an ignored file stays: by the folder's .gitignore, the new version's, or push's own list", async () => {
+    await pulledAt({ "a.txt": "a", "mine.log": "1", "data/x.csv": "2", ".env.example": "3", "attachments/b.txt": "4" });
+    write(".gitignore", "*.log\ndata/\n");
+    head(V2, { "a.txt": "a" });
+    await again();
+    expect(["mine.log", "data/x.csv", ".env.example", "attachments/b.txt"].map(read)).toEqual(["1", "2", "3", "4"]);
+  });
+
+  it("an ignored file stays when only the new version's .gitignore names it", async () => {
+    await pulledAt({ "a.txt": "a", "x.log": "1" });
+    head(V2, { "a.txt": "a", ".gitignore": "*.log\n" });
+    await again();
+    expect(read("x.log")).toBe("1");
+  });
+
+  it("renamed in case only: the file is there under the new name, on either kind of disk", async () => {
+    await pulledAt({ "src/old.jsx": "x" });
+    head(V2, { "src/Old.jsx": "x" });
+    await again();
+    expect(readdirSync(join(dir, "src"))).toEqual(["Old.jsx"]);
+  });
+
+  it("a file that became a folder in the project is replaced", async () => {
+    await pulledAt({ a: "x" });
+    head(V2, { "a/b.txt": "y" });
+    await again();
+    expect(read("a/b.txt")).toBe("y");
+  });
+
+  it("a link put on the way is not followed: the file outside stays", async () => {
+    await pulledAt({ "a.txt": "a", "src/old.txt": "old" });
+    const outside = join(tmp, "outside");
+    mkdirSync(outside);
+    writeFileSync(join(outside, "old.txt"), "old");
+    rmSync(join(dir, "src"), { recursive: true });
+    symlinkSync(outside, join(dir, "src"));
+    head(V2, { "a.txt": "a" });
+    await again();
+    expect(readdirSync(outside)).toEqual(["old.txt"]);
+  });
+
+  it("a link where a file of the version goes refuses the pull before anything changes", async () => {
+    await pulledAt({ "a.txt": "a", "b.txt": "b", "old.txt": "old" });
+    rmSync(join(dir, "b.txt"));
+    symlinkSync(join(tmp, "target"), join(dir, "b.txt"));
+    head(V2, { "a.txt": "a2", "b.txt": "b" });
+    await expect(again()).rejects.toThrow(/b\.txt is a link/);
+    expect([read("a.txt"), read("old.txt")]).toEqual(["a", "old"]);
+  });
+
+  it("a record that names a path outside the folder is not used", async () => {
+    await pulledAt({ "a.txt": "a" });
+    writeFileSync(join(tmp, "victim.txt"), "v");
+    const r = record();
+    r.pulled["../victim.txt"] = [sha256(Buffer.from("v"))];
+    write(".kliezer/files.json", JSON.stringify(r));
+    expect(await again()).toContain("no record of the files kli wrote");
+    expect(existsSync(join(tmp, "victim.txt"))).toBe(true);
+  });
+
+  it("a folder an older kli pulled (no record): nothing is removed and the pull says so; the next one has a record", async () => {
+    await pulledAt({ "a.txt": "a", "old.txt": "old" });
+    rmSync(join(dir, ".kliezer/files.json"));
+    head(V2, { "a.txt": "a" });
+    expect(await again()).toContain("no record of the files kli wrote");
+    expect(read("old.txt")).toBe("old");
+    expect(await again()).not.toContain("no record");
+  });
+
+  it.runIf(process.platform !== "win32")("a pull cut off half way: the next one still removes what kli wrote, old and new", async () => {
+    await pulledAt({ "a.txt": "a", "z.txt": "z" });
+    chmodSync(join(dir, "z.txt"), 0o444); // the write of z.txt fails, after new.txt's and a.txt's
+    head(V2, { "new.txt": "new", "a.txt": "a2", "z.txt": "z2" });
+    await expect(again()).rejects.toThrow(/EACCES/);
+    expect([read("new.txt"), read("a.txt"), read("z.txt")]).toEqual(["new", "a2", "z"]);
+    expect(read(".kliezer/project.json")).toContain(V1);
+    head(V3, { "b.txt": "b" });
+    expect(await again()).toContain("Removed 3 files");
+    expect(readdirSync(dir).sort()).toEqual([".kliezer", "b.txt"]);
+    expect(Object.keys(record().pulled)).toEqual(["b.txt"]);
+  });
+});

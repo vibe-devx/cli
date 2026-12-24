@@ -11,6 +11,7 @@ import { ApiError, assertSameHost, describeError, MAX_RETRY_AFTER, notTheApi, pr
 import { signedIn, type Context } from "../context.js";
 import { readProjectFile, writeProjectFile } from "../project-file.js";
 import type { Push } from "../sdk.js";
+import { recordPush, sha256 } from "../pull-record.js";
 import { LIMITS, readTreeFile, TreeError, walkTree } from "../tree.js";
 
 const USAGE = "usage: kli push [dir]";
@@ -32,8 +33,9 @@ export async function push(args: string[], ctx: Context): Promise<void> {
   const sleep = ctx.sleep ?? sleepReal;
 
   const tree = walkTree(root);
+  const entries = tree.map((f) => ({ path: f.path, data: readTreeFile(root, f), executable: f.executable }));
   const body = tarGz(
-    tree.map((f) => ({ path: f.path, data: readTreeFile(root, f), executable: f.executable })),
+    entries,
     Math.floor((ctx.now?.() ?? Date.now()) / 1000),
   );
   if (body.length > LIMITS.packedBytes) throw new TreeError(`the packed tree is ${body.length} bytes, over the ${LIMITS.packedBytes} a push may send; nothing was sent`);
@@ -83,6 +85,7 @@ export async function push(args: string[], ctx: Context): Promise<void> {
     throw explained(String(code), String(message), fields, pf.project_id, client.host) ?? new Error(`${printable(String(message))} (${printable(String(code))})`);
   }
   if (typeof result.version !== "string" || !/^[0-9a-f]{40}$/.test(result.version)) throw notTheApi(client.host, `/projects/${pf.project_id}/push/${operation}`);
+  recordPush(root, pf, new Map(entries.map((e) => [e.path, sha256(e.data)])));
   writeProjectFile(root, { ...pf, base_version: result.version });
   ctx.out(`Pushed version ${result.version.slice(0, 7)} (${result.files_changed ?? 0} files changed)\n`);
   if (result.preview_url) ctx.out(`Preview: ${printable(result.preview_url)}\n`);

@@ -37,6 +37,10 @@ The command is `kli`; `kliezer` is the same command under its long name.
 | `kli push [dir]` | Push the pulled folder's files as a new version; prints the version and the preview link |
 | `kli dev [<project> [dir]]` | Run the app locally on the project's backend (pulls it first if needed) |
 
+A second `kli pull` into the same folder removes the files that were deleted in the project, if kli wrote them and you have
+not changed them since. It keeps and names the ones you changed or added; delete those yourself, or the next push adds
+them back. Files that `.gitignore` names stay.
+
 `<project>` is a project's id or its name: the whole name, in any case, in quotes if it has spaces
 (`kli pull "Shelf one"`). If several projects have the name, `kli` lists their ids and does nothing else. A personal
 workspace has no name of its own: `login` and `whoami` call it Personal.
