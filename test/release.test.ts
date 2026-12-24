@@ -2,9 +2,11 @@
 // publishing (OIDC) with provenance and no token; the package holds only `dist/`, `README.md` and `package.json`; a publish
 // outside that workflow is refused. The workflow is read as text (no YAML dependency): every step has a `name:`.
 import { spawnSync } from "node:child_process";
-import { readdirSync, readFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const workflows = new URL("../.github/workflows/", import.meta.url);
@@ -55,6 +57,7 @@ describe("release workflow", () => {
     const names = steps().map((s) => s.name);
     expect(names).toEqual([
       "checkout",
+      "tagged commit is on main",
       "node 22",
       "install",
       "typecheck",
@@ -75,6 +78,65 @@ describe("release workflow", () => {
 
   it("checks out without keeping the GitHub token", () => {
     expect(steps()[0]!.body).toContain("persist-credentials: false");
+  });
+
+  it("checks out all history, for the check that the commit is on main", () => {
+    expect(steps()[0]!.body).toMatch(/^ {10}fetch-depth: 0$/m);
+  });
+});
+
+// The step's own script, run as the runner runs it (`bash -e`) in a throwaway clone (C39-F8-CL-g207).
+describe("tagged commit is on main", () => {
+  const body = steps().find((s) => s.name === "tagged commit is on main")!.body;
+  const script = body.slice(body.indexOf("run: |\n") + 7).replace(/^ {10}/gm, "");
+  let dir: string;
+  let clone: string;
+  const git = (cwd: string, ...args: string[]) => {
+    const run = spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...args], { cwd, encoding: "utf8" });
+    if (run.status !== 0) throw new Error(`git ${args.join(" ")}: ${run.stderr}`);
+  };
+  const check = () => spawnSync("bash", ["-e", "-c", script], { cwd: clone, encoding: "utf8" });
+
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), "kliezer-release-"));
+    const origin = join(dir, "origin");
+    clone = join(dir, "clone");
+    git(dir, "init", "-q", "-b", "main", origin);
+    git(origin, "commit", "-q", "--allow-empty", "-m", "released");
+    git(origin, "tag", "v1.0.0");
+    git(origin, "commit", "-q", "--allow-empty", "-m", "later on main");
+    git(origin, "checkout", "-q", "-b", "unmerged");
+    git(origin, "commit", "-q", "--allow-empty", "-m", "unmerged");
+    git(origin, "tag", "v6.6.6");
+    git(dir, "clone", "-q", origin, clone);
+  });
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  it("passes a commit on main, also when main has moved on", () => {
+    git(clone, "checkout", "-q", "v1.0.0");
+    const run = check();
+    expect(run.status, run.stderr).toBe(0);
+  });
+
+  it("refuses an unmerged commit", () => {
+    git(clone, "checkout", "-q", "v6.6.6");
+    const run = check();
+    expect(run.status).toBe(1);
+    expect(run.stdout).toContain("::error::The tagged commit is not on main");
+  });
+
+  it("refuses an unmerged commit when a tag is named origin/main", () => {
+    git(clone, "checkout", "-q", "v6.6.6");
+    git(clone, "tag", "origin/main");
+    expect(check().status).toBe(1);
+  });
+
+  it("refuses when the fetch fails, even for a commit on the main it already has", () => {
+    git(clone, "checkout", "-q", "v1.0.0");
+    git(clone, "remote", "set-url", "origin", join(dir, "gone"));
+    const run = check();
+    expect(run.status).not.toBe(0);
+    expect(run.stderr).toContain("gone");
   });
 });
 

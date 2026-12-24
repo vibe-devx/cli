@@ -1,7 +1,7 @@
 ---
 summary: CLI layout — the @kliezer/cli package and its kli bin (alias kliezer) (src/index.ts, built to dist/), the commands, the client, the stored key, the SDK pinned from the platform's OpenAPI document, and the tests and CI (ci, risk-review) that hold it
 covers: [package.json, package-lock.json, tsconfig.json, tsconfig.build.json, src/, test/, contracts/, scripts/, .github/workflows/ci.yml, .github/workflows/fixtures-check.yml, .github/workflows/risk-review.yml, .github/workflows/risk-review-gate.yml, .github/workflows/release.yml, .github/risk-paths.json, .cursor/BUGBOT.md, README.md, .hotspots.json, vitest.config.ts, vitest.global-setup.ts, renovate.json]
-updated: 2026-12-23
+updated: 2026-12-24
 ---
 # CLI architecture
 
@@ -127,12 +127,13 @@ platform's public API, `/api/v1` (C28 D4, the credential-only mount). It is publ
 
 ## Release
 
-- `.github/workflows/release.yml` (CL-5, F4 AC6, D9) runs only on a pushed `v*` tag: `npm ci`, typecheck and test on Node
-  22, the tag must be `v` + `package.json` `version`, then on Node 24 (npm 11.5.1 or later, checked) `npm publish
-  --dry-run` and `npm publish --provenance --access public`. The job alone has `id-token: write`; there is no npm token,
-  no `registry-url` and no secret. A failed run's last step says nothing was published and which npm setting to check.
-  `test/release.test.ts` holds the trigger, the permissions, the step order, the absence of a token and the packed files
-  (`npm pack --dry-run`: only `dist/`, `README.md`, `package.json`).
+- `.github/workflows/release.yml` (CL-5, F4 AC6, D9) runs only on a pushed `v*` tag. First, before `npm ci`, the tagged
+  commit must be on `origin/main`, and a failed fetch stops the release (C39-F8-CL-g207). Then `npm ci`, typecheck
+  and test on Node 22, the tag must be `v` + `package.json` `version`, then on Node 24 (npm 11.5.1 or later, checked)
+  `npm publish --dry-run` and `npm publish --provenance --access public`. The job alone has `id-token: write`; there is no
+  npm token, no `registry-url` and no secret. A failed run's last step says nothing was published and which npm setting to
+  check. `test/release.test.ts` runs the main check in a throwaway repo and holds the trigger, the permissions, the step
+  order, the absence of a token and the packed files (`npm pack --dry-run`: only `dist/`, `README.md`, `package.json`).
 - `prepublishOnly` (`scripts/release-guard.mjs`) refuses `npm publish` unless `GITHUB_WORKFLOW_REF` is this repo's
   `release.yml` at a `refs/tags/v…` ref, which replaces the old `private: true`.
 - Needs from the PO, outside the repo: the npm scope `@kliezer`, and the trusted publisher for `@kliezer/cli`
