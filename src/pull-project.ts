@@ -148,7 +148,10 @@ async function pullInto(
   // one or the other, so the next pull still knows its own. The removals before the writes: on a case-insensitive disk
   // `Old.jsx` written over `old.jsx` is one file.
   writeRecord(root, plan.during);
-  for (const path of [...plan.recased, ...plan.blocking]) removePulled(root, path);
+  for (const [path, sha] of plan.blocking) {
+    if (!removePulled(root, path, [sha])) throw new TreeError(`${printable(path)} was changed while the pull ran; it is kept: pull again`);
+  }
+  for (const path of plan.recased) removePulled(root, path);
   for (const path of plan.remove) removePulled(root, path, record?.pulled.get(path));
   for (const f of listing.files) writeInside(root, f.path, files.get(f.path)!, executable.has(f.path) ? 0o755 : 0o644);
   writeRecord(root, plan.after);

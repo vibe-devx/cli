@@ -203,10 +203,29 @@ describe("C39-F8-CL-g226: a file deleted in the project", () => {
     expect(readdirSync(dir)).not.toContain("file.txt");
   });
 
+  it("a copy the person pushed beside a pulled file, under a name in another case, is theirs", async (t) => {
+    await pulledAt({ "File.txt": "f" });
+    if (existsSync(join(dir, "file.txt"))) return t.skip(); // the disk ignores case
+    write("file.txt", "f");
+    await send();
+    expect([Object.keys(record().pulled), Object.keys(record().pushed)]).toEqual([["File.txt"], ["file.txt"]]);
+  });
+
+  it("a file in a folder's place that is saved while the pull runs is kept, and the pull stops", async () => {
+    await pulledAt({ "z.txt": "z" });
+    write("a", "mine");
+    await send();
+    head(V3, { "a/b.txt": "y", "z.txt": "z2" });
+    const t = testContext(tmp, api!.host);
+    t.ctx.status = (text) => void (text.includes("writing") && write("a", "saved just now"));
+    await expect(pull(["p_1", "app"], t.ctx)).rejects.toThrow("a was changed while the pull ran; it is kept: pull again");
+    expect([read("a"), read("z.txt")]).toEqual(["saved just now", "z"]);
+  });
+
   it("a planned file that changed after the plan is not removed", async () => {
     await pulledAt({ "old.txt": "old" });
     write("old.txt", "saved just now");
-    removePulled(dir, "old.txt", [sha256(Buffer.from("old"))]);
+    expect(removePulled(dir, "old.txt", [sha256(Buffer.from("old"))])).toBe(false);
     expect(read("old.txt")).toBe("saved just now");
   });
 

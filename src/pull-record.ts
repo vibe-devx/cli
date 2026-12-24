@@ -64,7 +64,7 @@ export function stat(file: string): Stats | null {
 }
 
 /** One file under two names: a rename in case only, on a disk that ignores case. */
-function sameFile(root: string, p: string, q: string): boolean {
+export function sameFile(root: string, p: string, q: string): boolean {
   const [a, b] = [stat(join(root, p)), stat(join(root, q))];
   return a !== null && b !== null && a.ino === b.ino && a.dev === b.dev;
 }
@@ -94,8 +94,8 @@ export interface PullPlan {
   recased: string[];
   /** Files on the disk that the version would write other bytes over, and that no pull or push recorded as they are. */
   changed: string[];
-  /** Files where the version has a folder, not in `remove`: they go too (those with changes are in `changed` as well). */
-  blocking: string[];
+  /** Files (path → hash) where the version has a folder, not in `remove`: they go too (`changed` names those with changes). */
+  blocking: Map<string, string | null>;
   /** The record while the files are written, and after. */
   during: PullRecord;
   after: PullRecord;
@@ -104,7 +104,7 @@ export interface PullPlan {
 /** What pulling the version `head` (path → hash) does to the folder; reads only. Throws when a link, a folder or another
  * non-regular file is where a file of the version goes. */
 export function planPull(root: string, owner: Owner, record: PullRecord | null, head: ReadonlyMap<string, string>, gitignore: Uint8Array | undefined): PullPlan {
-  const plan = { remove: [] as string[], kept: [] as string[], recased: [] as string[], changed: [] as string[], blocking: [] as string[] };
+  const plan = { remove: [] as string[], kept: [] as string[], recased: [] as string[], changed: [] as string[], blocking: new Map<string, string | null>() };
   const pulled = record?.pulled ?? new Map<string, string[]>();
   const pushed = record?.pushed ?? new Map<string, string[]>();
 
@@ -159,9 +159,10 @@ export function planPull(root: string, owner: Owner, record: PullRecord | null, 
     if (st?.isDirectory() && readdirSync(join(root, dir)).every((n) => gone.has(`${dir}/${n}`))) gone.add(dir);
   }
   const block = (file: string) => {
-    if (plan.blocking.includes(file)) return;
-    plan.blocking.push(file);
-    if (!known.has(`${onDisk(root, file)} ${file.toLowerCase()}`)) plan.changed.push(file);
+    if (plan.blocking.has(file)) return;
+    const sha = onDisk(root, file);
+    plan.blocking.set(file, sha);
+    if (!known.has(`${sha} ${file.toLowerCase()}`)) plan.changed.push(file);
     for (const p of plan.kept.filter((k) => sameFile(root, k, file))) plan.kept.splice(plan.kept.indexOf(p), 1);
     for (const p of [...stay].filter((k) => sameFile(root, k, file))) stay.delete(p);
   };
@@ -181,17 +182,19 @@ export function planPull(root: string, owner: Owner, record: PullRecord | null, 
 }
 
 /** Removes a file `planPull` named, and the folders that leaves empty. With `hashes`, only while its bytes are one of
- * them: a file saved since the plan stays. */
-export function removePulled(root: string, path: string, hashes?: string[]): void {
+ * them: a file saved since the plan stays, and the answer is false. */
+export function removePulled(root: string, path: string, hashes?: (string | null)[]): boolean {
   const sha = onDisk(root, path);
-  if (sha === null || (hashes && !hashes.includes(sha))) return;
+  if (sha === null) return true;
+  if (hashes && !hashes.includes(sha)) return false;
   unlinkSync(join(root, path));
   const parts = path.split("/");
   while (parts.pop() !== undefined && parts.length) {
     try {
       rmdirSync(join(root, ...parts));
     } catch {
-      return; // not empty
+      return true; // not empty
     }
   }
+  return true;
 }
