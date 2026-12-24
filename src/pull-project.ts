@@ -3,12 +3,14 @@
 // the one version the listing named, with their executable bits (C28-F4-CL-g2: a request a file ran into the API's rate
 // limit). The file route gives what the zip cannot: the root files the export writes or rewrites, and any file the zip
 // lacks or holds at another size. Every path is checked before anything is written (`tree.ts`); a folder that is not
-// empty and not this project is refused unless `force`. Files of the folder the version does not have are left as they are.
+// empty and not this project is refused unless `force`. A file an earlier pull wrote that the version no longer has is removed if it
+// was not changed since (`pull-record.ts`); a file with changes of the person's own stops the pull unless `force`; every other file of the folder the version does not have is left as it is.
 import { lstatSync, mkdirSync, readdirSync } from "node:fs";
 import { readZip, zipExecutables, ZipError } from "./archive.js";
 import { ApiError, notTheApi, printable, type Client } from "./client.js";
 import type { Context } from "./context.js";
 import { readProjectFile, writeProjectFile } from "./project-file.js";
+import { planPull, readRecord, removePulled, sha256, writeRecord } from "./pull-record.js";
 import type { Project } from "./sdk.js";
 import { badPath, TreeError, writeInside } from "./tree.js";
 
@@ -127,13 +129,37 @@ async function pullInto(
     throw new TreeError(`the code zip lacks ${names} (or has another size of it) and the file route cannot give it; nothing was written`);
   }
 
+  // What this pull will do to the folder, before anything in it changes: a link in the way is refused here.
+  const owner = { project_id: project.id, host: client.host };
+  const record = entries.length > 0 ? readRecord(root, owner) : null;
+  const hashes = new Map([...files].map(([path, data]) => [path, sha256(data)]));
+  const plan = planPull(root, owner, record, hashes, files.get(".gitignore"));
+  const names = (paths: string[]) => paths.map((p) => `  ${printable(p)}\n`).join("");
+  if (plan.changed.length && !force) {
+    const why = record ? "you changed these files since kli last wrote or pushed them" : "this folder has no record of the files kli wrote (an older kli kept none), and these files differ from the project's";
+    throw new TreeError(`${why}; the pull would write over them, so nothing was changed:\n${names(plan.changed)}Copy your changes elsewhere, then pull again with --force to write over these files`);
+  }
+
   ctx.status?.(`Pulling: writing ${listing.files.length} files…`);
   mkdirSync(root, { recursive: true });
   // Again after making it: a link put in its place while the answers were read is refused too.
   if (lstatSync(root).isSymbolicLink()) throw new TreeError(`${root} is a link; nothing is written through it`);
+  // The record first, with the bytes that may be there now and those to come: a pull cut off half way leaves each file as
+  // one or the other, so the next pull still knows its own. The removals before the writes: on a case-insensitive disk
+  // `Old.jsx` written over `old.jsx` is one file.
+  writeRecord(root, plan.during);
+  for (const path of [...plan.recased, ...plan.remove]) removePulled(root, path);
   for (const f of listing.files) writeInside(root, f.path, files.get(f.path)!, executable.has(f.path) ? 0o755 : 0o644);
-  writeProjectFile(root, { project_id: project.id, base_version: version, host: client.host });
+  writeRecord(root, plan.after);
+  writeProjectFile(root, { ...owner, base_version: version });
   ctx.status?.("");
   ctx.out(`Pulled ${printable(project.name)} at ${version.slice(0, 7)}: ${listing.files.length} files into ${root}\n`);
+  if (plan.remove.length) ctx.out(`Removed ${plan.remove.length} files that the project no longer has:\n${names(plan.remove)}`);
+  if (plan.kept.length) {
+    ctx.out(`Kept ${plan.kept.length} files that the project no longer has, because you changed or added them (the next push adds them back unless you delete them):\n${names(plan.kept)}`);
+  }
+  if (entries.length > 0 && !record) {
+    ctx.out("This folder has no record of the files kli wrote (an older kli kept none): a file deleted in the project since then may still be here, and the next push would add it back. Delete such files, or pull into a new folder.\n");
+  }
   return { zip };
 }

@@ -11,6 +11,7 @@ import { ApiError, assertSameHost, describeError, MAX_RETRY_AFTER, notTheApi, pr
 import { signedIn, type Context } from "../context.js";
 import { readProjectFile, writeProjectFile } from "../project-file.js";
 import type { Push } from "../sdk.js";
+import { recordPush, sha256 } from "../pull-record.js";
 import { LIMITS, readTreeFile, TreeError, walkTree } from "../tree.js";
 
 const USAGE = "usage: kli push [dir]";
@@ -32,8 +33,9 @@ export async function push(args: string[], ctx: Context): Promise<void> {
   const sleep = ctx.sleep ?? sleepReal;
 
   const tree = walkTree(root);
+  const entries = tree.map((f) => ({ path: f.path, data: readTreeFile(root, f), executable: f.executable }));
   const body = tarGz(
-    tree.map((f) => ({ path: f.path, data: readTreeFile(root, f), executable: f.executable })),
+    entries,
     Math.floor((ctx.now?.() ?? Date.now()) / 1000),
   );
   if (body.length > LIMITS.packedBytes) throw new TreeError(`the packed tree is ${body.length} bytes, over the ${LIMITS.packedBytes} a push may send; nothing was sent`);
@@ -84,6 +86,11 @@ export async function push(args: string[], ctx: Context): Promise<void> {
   }
   if (typeof result.version !== "string" || !/^[0-9a-f]{40}$/.test(result.version)) throw notTheApi(client.host, `/projects/${pf.project_id}/push/${operation}`);
   writeProjectFile(root, { ...pf, base_version: result.version });
+  try {
+    recordPush(root, pf, new Map(entries.map((e) => [e.path, sha256(e.data)])));
+  } catch (err) {
+    ctx.err(`The push landed, but .kliezer/files.json could not be written (${printable((err as Error).message)}): the next pull may list files you pushed as changed.\n`);
+  }
   ctx.out(`Pushed version ${result.version.slice(0, 7)} (${result.files_changed ?? 0} files changed)\n`);
   if (result.preview_url) ctx.out(`Preview: ${printable(result.preview_url)}\n`);
   if (Array.isArray(result.frozen_changed) && result.frozen_changed.length) {
@@ -105,7 +112,7 @@ function explain(code: string, message: string, f: Record<string, unknown>, proj
   const head = `${printable(message)} (${printable(code)})`;
   switch (code) {
     case "stale_base":
-      return `${head}. The project has a newer version (${short(f.head)}) than this folder: run kli pull ${project} to take it (it writes over the files that version has; keep your changes elsewhere first), then push again.`;
+      return `${head}. The project has a newer version (${short(f.head)}) than this folder: run kli pull ${project} to take it (it stops if you changed a file it would write over: copy your changes elsewhere, pull with --force, put them back), then push again.`;
     case "checks_failed": {
       const checks = Array.isArray(f.checks) ? (f.checks as Array<{ name?: unknown; ok?: unknown; output?: unknown }>) : [];
       const lines = checks.map((c) => {

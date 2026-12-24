@@ -10,6 +10,7 @@ import { readZip, ZipError } from "../archive.js";
 import { assertSameHost, isMe, notTheApi, printable, workspaceLabel } from "../client.js";
 import { signedIn, type Context } from "../context.js";
 import { findProject } from "../find-project.js";
+import { noteInstall } from "../note-install.js";
 import { readProjectFile, type ProjectFile } from "../project-file.js";
 import { folderName, pullProject } from "../pull-project.js";
 import { TreeError } from "../tree.js";
@@ -134,7 +135,8 @@ export async function dev(args: string[], ctx: Context): Promise<void> {
     }
   };
   ctx.out(`Running npm install in ${root}…\n`);
-  if ((await run("npm install", "npm", ["install"])).stopped) return void ctx.out("Stopped.\n");
+  const installed = noteInstall(root, pf);
+  if ((await run("npm install", "npm", ["install"]).finally(installed)).stopped) return void ctx.out("Stopped.\n");
   ctx.out(`Starting Vite on ${DEV_ORIGIN} (Ctrl-C stops it)…\n`);
   await run("Vite", "npm", ["exec", "--no", "--", "vite", "--port", String(DEV_PORT), "--strictPort"]);
   ctx.out("Stopped.\n");

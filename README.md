@@ -33,9 +33,18 @@ The command is `kli`; `kliezer` is the same command under its long name.
 | `kli logout` | Remove the stored key |
 | `kli whoami` | The workspace, your role, and the key's prefix and expiry |
 | `kli projects` | The workspace's projects |
-| `kli pull <project> [dir]` | Write the project's files into `dir` (`--force`: into a folder that is not empty) |
+| `kli pull <project> [dir]` | Write the project's files into `dir` (`--force`: write over files you changed, or into another folder that is not empty) |
 | `kli push [dir]` | Push the pulled folder's files as a new version; prints the version and the preview link |
 | `kli dev [<project> [dir]]` | Run the app locally on the project's backend (pulls it first if needed) |
+
+A second `kli pull` into the same folder removes the files that were deleted in the project, if kli wrote them and you have
+not changed them since. It keeps and names the ones you changed or added; delete those yourself, or the next push adds
+them back. Files that `.gitignore` names, and others that `kli push` never sends, stay.
+
+If you changed a file that the pull would write over, `kli pull` changes nothing and lists such files. Copy your changes
+elsewhere, then run it again with `--force`, which writes over them. Changes you already pushed do not count. In a folder
+that an older version of kli pulled there is no record of what kli wrote, so every file that differs from the project's
+is listed, also one you did not change.
 
 `<project>` is a project's id or its name: the whole name, in any case, in quotes if it has spaces
 (`kli pull "Shelf one"`). If several projects have the name, `kli` lists their ids and does nothing else. A personal

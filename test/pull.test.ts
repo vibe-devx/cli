@@ -232,11 +232,14 @@ describe("pull", () => {
       expect(readFileSync(join(dir, "mine.txt"), "utf8")).toBe("mine");
     });
 
-    it("this project's own folder is pulled again without --force", async () => {
+    it("this project's own folder is pulled again without --force; an edited file only with it (C39-F8-CL-g227)", async () => {
       api = await startProject(state({ "a.txt": "1" }));
       await pull(["p_1", "out"], testContext(tmp, api.host).ctx);
-      writeFileSync(join(tmp, "out/a.txt"), "edited");
       await pull(["p_1", "out"], testContext(tmp, api.host).ctx);
+      writeFileSync(join(tmp, "out/a.txt"), "edited");
+      await expect(pull(["p_1", "out"], testContext(tmp, api.host).ctx)).rejects.toThrow(/nothing was changed:\n {2}a\.txt\n.*--force/);
+      expect(readFileSync(join(tmp, "out/a.txt"), "utf8")).toBe("edited");
+      await pull(["p_1", "out", "--force"], testContext(tmp, api.host).ctx);
       expect(readFileSync(join(tmp, "out/a.txt"), "utf8")).toBe("1");
     });
   });
