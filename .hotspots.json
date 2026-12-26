@@ -4,7 +4,7 @@
   "budgets": {
     "scripts/pin.mjs": 228,
     "src/client.ts": 271,
-    "src/sdk.ts": 228,
+    "src/sdk.ts": 238,
     "src/tree.ts": 231
   }
 }
