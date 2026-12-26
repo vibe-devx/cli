@@ -5,6 +5,18 @@ an API key and lists, pulls, pushes and runs their apps locally over the platfor
 `kb/architecture/contracts.md`). TypeScript, ES modules, built with `tsc` to `dist/`; Vitest. Layout:
 `docs/kb/architecture.md`.
 
+<!-- coding-standard:start -->
+
+- Match the file you are in: its names, quotes and layout. Change only the lines your task needs.
+- One statement per line. A file at its line budget is split, never packed.
+- In a test, wait for the state you assert (`vi.waitFor`, `expect.poll`, a fake clock), never for a number of milliseconds.
+- A fix starts with a test that fails without it.
+- A comment says why, never what. An empty `catch` says why ignoring is safe.
+- No `any` in new code: take `unknown` and narrow it. Parse outside input at the edge; inside, trust the types.
+- Build only what the task asks: no abstraction for one caller, no option nobody asked for.
+
+<!-- coding-standard:end -->
+
 - Checks before a PR: `npm run typecheck && npm test` (`npm test` builds `dist/` first and runs the built bin). CI runs
   them in one job, `ci`, on Node 22, then the built bin on Node 20, the `engines` floor: use no Node API newer than 20.
 - **Line budgets:** a file in `src/` or `scripts/` stays within its budget in `.hotspots.json` (`test/structure.test.ts`);
