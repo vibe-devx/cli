@@ -1,6 +1,6 @@
 ---
 summary: CLI layout — the @kliezer/cli package and its kli bin (alias kliezer) (src/index.ts, built to dist/), the commands, the client, the stored key, the SDK pinned from the platform's OpenAPI document, and the tests and CI (ci, risk-review) that hold it
-covers: [package.json, package-lock.json, tsconfig.json, tsconfig.build.json, src/, test/, contracts/, scripts/, .github/workflows/ci.yml, .github/workflows/fixtures-check.yml, .github/workflows/risk-review.yml, .github/workflows/risk-review-gate.yml, .github/workflows/release.yml, .github/risk-paths.json, .cursor/BUGBOT.md, README.md, .hotspots.json, vitest.config.ts, vitest.global-setup.ts, renovate.json]
+covers: [package.json, package-lock.json, .oxlintrc.json, standards/oxlint.base.json, tsconfig.json, tsconfig.build.json, src/, test/, contracts/, scripts/, .github/workflows/ci.yml, .github/workflows/fixtures-check.yml, .github/workflows/risk-review.yml, .github/workflows/risk-review-gate.yml, .github/workflows/release.yml, .github/risk-paths.json, .cursor/BUGBOT.md, README.md, .hotspots.json, vitest.config.ts, vitest.global-setup.ts, renovate.json]
 updated: 2026-12-26
 ---
 # CLI architecture
@@ -108,6 +108,9 @@ platform's public API, `/api/v1` (C28 D4, the credential-only mount). It is publ
 
 ## Tests and CI
 
+- `npm run typecheck` is TypeScript 7, then `npm run lint`: `oxlint --type-aware` over source, tests and scripts.
+  `.oxlintrc.json` only extends `standards/oxlint.base.json`, a byte-equal copy of the hub's (hub
+  `kb/process/coding-standard.md`); a change to the rules is made there. Neither file is published.
 - `test/index.test.ts` runs the built bin as npm links it (`npm test` builds first) and asserts the version, the
   unknown-command refusal and the shebang.
 - `test/credentials.test.ts` (modes, symlinks, an unwritable config directory), `test/client.test.ts` (the host, redirects,

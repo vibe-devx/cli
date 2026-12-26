@@ -1,0 +1,68 @@
+{
+  "plugins": ["typescript", "unicorn", "oxc", "import"],
+  "categories": {
+    "correctness": "off",
+    "suspicious": "off",
+    "pedantic": "off",
+    "perf": "off",
+    "style": "off",
+    "restriction": "off",
+    "nursery": "off"
+  },
+  "options": { "typeAware": true },
+  "rules": {
+    "typescript/no-floating-promises": "error",
+    "typescript/no-misused-promises": ["error", { "checksVoidReturn": false }],
+    "typescript/switch-exhaustiveness-check": ["error", { "considerDefaultExhaustiveForUnions": true }],
+    "typescript/only-throw-error": ["error", { "allowThrowingAny": true, "allowThrowingUnknown": true }],
+    "typescript/consistent-type-imports": ["error", { "disallowTypeAnnotations": false }],
+    "typescript/no-explicit-any": "error",
+    "eslint/eqeqeq": ["error", "always", { "null": "ignore" }],
+    "eslint/prefer-const": "error",
+    "eslint/no-unused-vars": [
+      "error",
+      {
+        "argsIgnorePattern": "^_",
+        "varsIgnorePattern": "^_",
+        "caughtErrorsIgnorePattern": "^_",
+        "destructuredArrayIgnorePattern": "^_"
+      }
+    ],
+    "eslint/no-unsafe-finally": "error",
+    "eslint/no-cond-assign": "error",
+    "eslint/no-unsafe-optional-chaining": "error"
+  },
+  "overrides": [
+    {
+      "files": ["**/test/**", "**/*.test.*", "**/scripts/**"],
+      "rules": { "typescript/no-explicit-any": "off" }
+    },
+    {
+      "files": [
+        "**/node_modules/**",
+        "**/dist/**",
+        "**/fixtures/**",
+        "**/*-fixtures/**",
+        "**/generated/**",
+        "**/*.generated.*",
+        "**/*.gen.*",
+        "**/*.d.ts",
+        "**/*.d.mts"
+      ],
+      "rules": {
+        "typescript/no-floating-promises": "off",
+        "typescript/no-misused-promises": "off",
+        "typescript/switch-exhaustiveness-check": "off",
+        "typescript/only-throw-error": "off",
+        "typescript/consistent-type-imports": "off",
+        "typescript/no-explicit-any": "off",
+        "eslint/eqeqeq": "off",
+        "eslint/prefer-const": "off",
+        "eslint/no-unused-vars": "off",
+        "eslint/no-unsafe-finally": "off",
+        "eslint/no-cond-assign": "off",
+        "eslint/no-unsafe-optional-chaining": "off"
+      }
+    }
+  ]
+}
