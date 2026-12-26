@@ -163,6 +163,7 @@ export function project(id: string, name: string) {
     head_version: "a".repeat(40),
     preview_url: null,
     published_url: null,
+    staging: false,
   };
 }
 
