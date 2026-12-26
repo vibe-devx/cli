@@ -2,7 +2,7 @@
 /* eslint-disable */
 
 /** SHA-256 of the pinned document's canonical JSON. */
-export const CONTRACT_SHA256 = "d6af1ef655e30ac98708e40f3048c6252bd9a78716acfa7c0e4932c740505652";
+export const CONTRACT_SHA256 = "301bab5ef5ceefb3e6d86147989919a1e6ae2aa320cb33f36291e2ce8c562540";
 
 export type ErrorBody = {
   message: string;
@@ -21,6 +21,7 @@ export type Project = {
   head_version: string | null;
   preview_url: string | null;
   published_url: string | null;
+  staging: boolean;
 };
 
 export type Message = {
@@ -207,6 +208,15 @@ export function createSdk(transport: Transport) {
       meta?: Record<string, unknown>;
     }): Promise<Record<string, unknown>> =>
       transport.request({ method: "POST", path: `/projects/${encodeURIComponent(params.id)}/publish`, accept: "json", body }) as Promise<Record<string, unknown>>,
+    /** Publishes the app to its staging site (Admin), as the editor's Publish to staging. */
+    publishStaging: (params: { id: string }, body: {
+      slug?: string;
+      meta?: Record<string, unknown>;
+    }): Promise<Record<string, unknown>> =>
+      transport.request({ method: "POST", path: `/projects/${encodeURIComponent(params.id)}/publish/staging`, accept: "json", body }) as Promise<Record<string, unknown>>,
+    /** Promotes the staging site's served build to live (Admin), as the editor's Promote; the job runs in the background. */
+    promote: (params: { id: string }): Promise<Record<string, unknown>> =>
+      transport.request({ method: "POST", path: `/projects/${encodeURIComponent(params.id)}/promote`, accept: "json" }) as Promise<Record<string, unknown>>,
     /** Allows local development on the project, or stops it (Admin). */
     setLocalDev: (params: { id: string }, body: {
       on: boolean;

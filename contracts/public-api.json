@@ -1150,6 +1150,130 @@
         }
       }
     },
+    "/projects/{id}/publish/staging": {
+      "post": {
+        "operationId": "publishStaging",
+        "summary": "Publishes the app to its staging site (Admin), as the editor's Publish to staging.",
+        "x-action": "publish",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "slug": {
+                    "type": "string",
+                    "description": "The site's name: 3–32 lowercase letters, digits or single hyphens. Required on the first publish."
+                  },
+                  "meta": {
+                    "type": "object",
+                    "description": "`title` (one line, at most 70 characters) and `description` (at most 200), as the editor's publish takes them."
+                  }
+                },
+                "required": []
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "The editor's project view, as its publish answers. `409 no_staging`: no staging app.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/E400"
+          },
+          "401": {
+            "$ref": "#/components/responses/E401"
+          },
+          "402": {
+            "$ref": "#/components/responses/E402"
+          },
+          "403": {
+            "$ref": "#/components/responses/E403"
+          },
+          "404": {
+            "$ref": "#/components/responses/E404"
+          },
+          "409": {
+            "$ref": "#/components/responses/E409"
+          },
+          "429": {
+            "$ref": "#/components/responses/E429"
+          },
+          "503": {
+            "$ref": "#/components/responses/E503"
+          }
+        }
+      }
+    },
+    "/projects/{id}/promote": {
+      "post": {
+        "operationId": "promote",
+        "summary": "Promotes the staging site's served build to live (Admin), as the editor's Promote; the job runs in the background.",
+        "x-action": "publish",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "`promote`: the job (`id`, `state`, `step`, `code`). The editor's refusals: `409 no_staging`, `staging_not_published`, `publish_running` …",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/E401"
+          },
+          "402": {
+            "$ref": "#/components/responses/E402"
+          },
+          "403": {
+            "$ref": "#/components/responses/E403"
+          },
+          "404": {
+            "$ref": "#/components/responses/E404"
+          },
+          "409": {
+            "$ref": "#/components/responses/E409"
+          },
+          "429": {
+            "$ref": "#/components/responses/E429"
+          },
+          "503": {
+            "$ref": "#/components/responses/E503"
+          }
+        }
+      }
+    },
     "/projects/{id}/local-dev": {
       "put": {
         "operationId": "setLocalDev",
@@ -1456,6 +1580,10 @@
               "string",
               "null"
             ]
+          },
+          "staging": {
+            "type": "boolean",
+            "description": "The project has a staging app: it publishes to staging, then promotes to live (`POST …/publish` is `409 promote_required`)."
           }
         },
         "required": [
@@ -1466,7 +1594,8 @@
           "status",
           "head_version",
           "preview_url",
-          "published_url"
+          "published_url",
+          "staging"
         ]
       },
       "Message": {
