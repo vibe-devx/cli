@@ -5,6 +5,8 @@
 // It reads source text, not types, so these stay open:
 // - `clockLint` reads strings and comments too, and does not know what is compared: a fixture date beside an unrelated
 //   `Date.now()` is flagged. The repo's test lists such a file with its reason.
+// - `clockLint` reads a test with what opens its groups: a date or a clock in a helper written after a test passes, and so
+//   does one in a `before` hook of a later `describe`.
 // - a sleep is seen by its form only: a helper with another name, or a wait whose milliseconds are a variable, passes.
 // - under `shouldAdvanceTime` the fake clock follows the real one, and a sleep there passes as under any fake clock.
 
@@ -19,17 +21,43 @@ const CLOCK_CONTROL = new RegExp(
     String.raw`\bnow\s*=>`,
   ].join("|"),
 );
-const TEST_START = /\n\s*(?:it|test)\s*(?:\.(?:only|skip|concurrent|sequential|each|for|skipIf|runIf|fails)\b)*\s*\(/;
 
 /** Why a test file's source breaks the date rule, or null. */
 export function clockLint(source) {
-  const [header, ...tests] = source.split(TEST_START);
-  const breaks = (tests.length ? tests : [""]).some((block) => {
-    const has = (pattern) => pattern.test(header) || pattern.test(block);
-    return has(LITERAL_DATE) && has(REAL_CLOCK) && !has(CLOCK_CONTROL);
-  });
+  if (!LITERAL_DATE.test(source) || !REAL_CLOCK.test(source)) return null; // most files: the rest finds every test
+  const scopes = readScopes(codeOnly(source));
+  const tests = scopes.filter((s) => s.kind === "test");
+  const breaks = (tests.length ? tests.map((test) => textFor(source, scopes, test, tests[0])) : [{ read: source, setUp: "" }]).some(
+    ({ read, setUp }) => LITERAL_DATE.test(read) && REAL_CLOCK.test(read) && !CLOCK_CONTROL.test(`${read}\n${setUp}`),
+  );
   if (!breaks) return null;
   return "has a literal date and reads the real clock: fake it (vi.useFakeTimers / vi.setSystemTime) or inject `now`";
+}
+
+/**
+ * What one test is read with: its own text and how each group around it starts, up to its first test or inner group. The
+ * groups' `before` hooks only say which clock runs (`setUp`), except in the file's opening: a fixture there is often compared.
+ */
+function textFor(source, scopes, test, firstTest) {
+  const within = (s, group) => s !== group && group.start <= s.start && s.end <= group.end;
+  const groups = scopes.filter((s) => s.kind === "group");
+  const read = [];
+  const setUp = [];
+  for (const group of groups.filter((g) => within(test, g))) {
+    const inner = scopes.filter((s) => within(s, group));
+    const first = inner.find((s) => s.kind === "test" || s.kind === "group");
+    const hooks = inner.filter((s) => s.kind.startsWith("before") && !groups.some((g) => within(g, group) && within(s, g)));
+    let at = group.start;
+    for (const hook of hooks) {
+      setUp.push(source.slice(hook.start, hook.end));
+      if (hook.start > first.start || within(firstTest, group)) continue;
+      read.push(source.slice(at, hook.start));
+      at = hook.end;
+    }
+    read.push(source.slice(at, first.start));
+  }
+  read.push(source.slice(test.start, test.end));
+  return { read: read.join("\n"), setUp: setUp.join("\n") };
 }
 
 // Three forms of a fixed sleep: a `new Promise` that only resolves on a timer (a `setTimeout` after other statements is taken
@@ -260,10 +288,13 @@ function readClock(source, code) {
     return [...setUp(at, scope), ...hooks].at(-1)?.real ?? true;
   };
 
-  // A file's own `sleep`, `delay` or `wait` that advances the fake clock is no sleep, wherever the clock was faked.
+  // A file's own `sleep`, `delay` or `wait` that advances the fake clock is no sleep, wherever the clock was faked. One that
+  // also has a timer to wait on (`vi.isFakeTimers() ? … : …`) sleeps where the clock is real.
   const isAdvancer = (name, at) => {
     const f = functionAt(name, at);
-    return f !== undefined && code.slice(f.start, f.end).includes("vi.advanceTimersByTime");
+    if (f === undefined) return false;
+    const body = code.slice(f.start, f.end).replace(`${name}(`, ""); // `function wait(` is no call
+    return body.includes("vi.advanceTimersByTime") && !ANY_SLEEP.test(body);
   };
   return { isReal, isAdvancer };
 }
