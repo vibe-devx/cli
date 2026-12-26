@@ -1,8 +1,9 @@
 # The release (C28-F4-CL-5, F4 AC6, hub C28 D9): a tag `v*` publishes @kliezer/cli to npm through trusted publishing
 # (OIDC) with provenance. No npm token exists in the repo or its secrets: `npm publish` trades this job's OIDC token
 # (`id-token: write`) for a one-time publish credential. Without the trusted publisher on npmjs.com (@kliezer/cli →
-# vibe-devx/cli, workflow `release.yml`, no environment) the publish step fails and nothing is published; the last step
-# says so. Only tag pushes run it: no pull_request, no workflow_dispatch, no branches.
+# vibe-devx/cli, workflow `release.yml`, environment `npm`) the publish step fails and nothing is published; the last step
+# says so. Only tag pushes run it: no pull_request, no workflow_dispatch, no branches. The job waits for an approval: the
+# `npm` environment (repository settings) has a required reviewer (C48-F7-CL-2).
 name: release
 on:
   push:
@@ -19,6 +20,8 @@ jobs:
   release:
     # Trusted publishing needs a GitHub-hosted runner.
     runs-on: ubuntu-24.04
+    # It must exist before a tag is pushed: GitHub makes a missing one, without a reviewer.
+    environment: npm
     timeout-minutes: 15
     permissions:
       contents: read
@@ -68,6 +71,6 @@ jobs:
         run: |
           echo "::error::Nothing was published: a step before or at publish failed."
           echo "If the publish step failed with E401, E403, E404 or ENEEDAUTH: the trusted publisher is not configured on"
-          echo "npmjs.com for @kliezer/cli (organization vibe-devx, repository cli, workflow release.yml, no environment)."
+          echo "npmjs.com for @kliezer/cli (organization vibe-devx, repository cli, workflow release.yml, environment npm)."
           echo "If it failed with E422 on provenance: the repository must be public, and package.json repository.url must be"
           echo "https://github.com/vibe-devx/cli."

@@ -93,3 +93,20 @@ describe("fixtures-check.yml keeps its token on main", () => {
     expect(text).toContain("node scripts/pin.mjs --check \"https://api.github.com/repos/vibe-devx/platform/contents/contracts/fixtures/v1/public-api.json?ref=main\"");
   });
 });
+
+// C48-F7-CL-2: a release waits for an approval on GitHub. The reviewer and the rules are the `npm` environment's settings,
+// outside the repo; the workflow's part is that its one job, the one that can publish, names it.
+describe("release.yml waits for the npm environment's approval", () => {
+  const text = readFileSync(new URL("release.yml", dir), "utf8");
+  const jobs = text.slice(text.indexOf("\njobs:\n"));
+
+  it("has one job, and it names `environment: npm`", () => {
+    expect(jobs.match(/^ {2}[\w-]+:$/gm)).toEqual(["  release:"]);
+    expect(jobs.match(/^\s*environment:.*$/gm)).toEqual(["    environment: npm"]);
+  });
+
+  it("names that environment in the publisher setting a failed run says to check", () => {
+    expect(text).toContain("(organization vibe-devx, repository cli, workflow release.yml, environment npm)");
+    expect(text).not.toContain("no environment");
+  });
+});
