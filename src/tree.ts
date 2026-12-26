@@ -80,15 +80,15 @@ export function writeInside(root: string, path: string, data: Uint8Array, mode =
  * the template's copy in their place. */
 const TEMPLATE_OWNED = ["src/api/http-backend.js", "src/api/session.js", "src/api/local-backend.js", "src/api/client.js"];
 
-/** What the platform never writes from a push, exactly as the builder's `pushSkipped` (`apps/api/src/push.ts`, over
- * `pushIgnored` in `archive.ts`): `.git/`, `node_modules/`, `.kliezer/` at any depth, a top-level `dist/`, a last
- * segment `.env*` (all case-sensitive), the top-level `.builder/` and `attachments/`, and the template-owned files in
- * any case. Except the template-owned ones, the platform keeps each from the head, so leaving them out loses nothing. */
+/** What the platform never writes from a push, as the builder's `pushSkipped` (`apps/api/src/push.ts`, over `pushIgnored`
+ * in `archive.ts`): `.git/`, `node_modules/`, `.kliezer/` at any depth, a top-level `dist/`, a last segment `.env*` (all
+ * case-sensitive), the top-level `.builder/` and `attachments/`, and the template-owned files in any case; and `.packages/`,
+ * which it would take: no pull renews that copy. Except the template-owned ones, the platform keeps each from the head. */
 export function pushSkipped(path: string): boolean {
   const parts = path.split("/");
   const ignored = parts[0] === "dist" || parts.some((p, i) => p === ".git" || p === "node_modules" || p === ".kliezer" || (i === parts.length - 1 && p.startsWith(".env")));
   const lower = path.toLowerCase();
-  return ignored || parts[0] === ".builder" || parts[0] === "attachments" || TEMPLATE_OWNED.some((o) => lower === o || lower.startsWith(`${o}/`));
+  return ignored || [".builder", "attachments", ".packages"].includes(parts[0]!) || TEMPLATE_OWNED.some((o) => lower === o || lower.startsWith(`${o}/`));
 }
 
 /** Why the CLI will not send `path` although the platform would neither skip nor keep it (so leaving it out would delete

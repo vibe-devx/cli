@@ -102,6 +102,51 @@ describe("pull", () => {
     });
   });
 
+  describe("C48-F7-CL-1: attachments/ and .packages/, which the code zip leaves out", () => {
+    it("AC6: a project with a binary attachment is pulled; its attachments stay online, said in one line", async () => {
+      const layer = "x".repeat(1024 * 1024 + 1); // over the file route's limit, so no route gives it
+      const files = { "index.html": "<html/>", "attachments/1-1-sketch.png": PNG, "attachments/2-1-notes.txt": "text", ".packages/package-lock.json": layer };
+      api = await startProject(state(files, ["attachments/1-1-sketch.png"]));
+      const t = testContext(tmp, api.host);
+      await pull(["p_1", "out"], t.ctx);
+      expect(readdirSync(join(tmp, "out")).sort()).toEqual([".kliezer", "index.html"]);
+      expect(t.out.join("")).toBe(
+        `Pulled Shop Tool at ${V1.slice(0, 7)}: 1 files into ${join(tmp, "out")}\nNot pulled: 2 files in attachments/. They stay online, and a push keeps them.\n`,
+      );
+      expect(routes().filter((r) => r.includes("/file?"))).toEqual([]);
+    });
+
+    it("a project without attachments says nothing of them", async () => {
+      api = await startProject(state({ "a.txt": "1", ".packages/package.json": "{}" }));
+      const t = testContext(tmp, api.host);
+      await pull(["p_1", "out"], t.ctx);
+      expect(t.out.join("")).toBe(`Pulled Shop Tool at ${V1.slice(0, 7)}: 1 files into ${join(tmp, "out")}\n`);
+    });
+
+    it("two attachments whose names differ in case only do not stop the pull", async () => {
+      api = await startProject(state({ "a.txt": "1", "attachments/A.png": PNG, "attachments/a.png": PNG }));
+      await pull(["p_1", "out"], testContext(tmp, api.host).ctx);
+      expect(readFileSync(join(tmp, "out/a.txt"), "utf8")).toBe("1");
+    });
+
+    it("Fails safely: a local attachments/ is not touched, also with --force", async () => {
+      mkdirSync(join(tmp, "out/attachments"), { recursive: true });
+      writeFileSync(join(tmp, "out/attachments/a.png"), "mine");
+      api = await startProject(state({ "a.txt": "1", "attachments/a.png": PNG }, ["attachments/a.png"]));
+      await pull(["p_1", "out", "--force"], testContext(tmp, api.host).ctx);
+      await pull(["p_1", "out"], testContext(tmp, api.host).ctx);
+      expect(readFileSync(join(tmp, "out/attachments/a.png"), "utf8")).toBe("mine");
+    });
+
+    it("Fails safely: a folder of that name lower down is the app's own, so one the zip lacks is refused", async () => {
+      const s = state({ "src/attachments/logo.png": PNG }, ["src/attachments/logo.png"]);
+      s.zip = [];
+      api = await startProject(s);
+      await expect(pull(["p_1", "out"], testContext(tmp, api.host).ctx)).rejects.toThrow(/lacks src\/attachments\/logo.png.*nothing was written/);
+      expect(existsSync(join(tmp, "out"))).toBe(false);
+    });
+  });
+
   it("takes a file over the file route's 1 MB from the zip, never the cut text", async () => {
     const big = "x".repeat(1024 * 1024 + 10);
     api = await startProject(state({ "big.txt": big }));

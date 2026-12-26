@@ -10,3 +10,7 @@
   and names them, also a file of yours where the project now has a folder.
   In a folder an older version pulled, every file that differs from the project's is listed, as kli cannot tell whether you
   changed it. A script that pulls into a folder with changes and wants the old behaviour now needs `--force`.
+- `kli pull` and `kli dev <project>` work for a project with files attached in chat; an image or a PDF stopped them. The
+  attachments stay online: a pull does not write `attachments/`, says so, and leaves such a folder of yours as it is. The
+  same goes for `.packages/`, the editor's own record of added packages. `kli push` sends neither, and the project keeps
+  its own.
