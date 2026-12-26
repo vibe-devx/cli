@@ -1,0 +1,2 @@
+# Test files that already wait a fixed number of milliseconds (C46-F2). test/clock-lint.test.ts fails any other one.
+# Add a path only for a wait that must be real, with the reason after it: test/x.test.ts  # why
