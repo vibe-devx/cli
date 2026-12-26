@@ -22,6 +22,9 @@ const ZIP_ENTRY_MAX = 64 * 1024 * 1024;
 /** A root file the builder's export writes itself (`.env*`, `.npmrc`, `EXPORT.md`) or may rewrite (`package.json`, to add
  * font dependencies): the zip's is not the version's (the builder's `apps/api/src/export.ts`). */
 const exportWrites = (path: string) => /^(package\.json|\.env(\.[^/]*)?|\.npmrc|EXPORT\.md)$/.test(path);
+/** What the builder's export leaves out (`exported` in the same file): the client's raw files and the package layer. No
+ * pull takes them, and a push keeps them from the head (`pushSkipped`). */
+const staysOnline = (path: string) => /^(attachments|\.packages)(\/|$)/.test(path);
 
 /** The folder a pull writes into when no `dir` is given (`pull`'s and `dev`'s). */
 export function folderName(name: string, id: string): string {
@@ -78,9 +81,12 @@ async function pullInto(
   if (listing.version === null) throw new Error(`${printable(project.name)} has no version yet: send it a message in the editor first`);
   const version = listing.version;
   if (!/^[0-9a-f]{40}$/.test(version)) throw notTheApi(client.host, `/projects/${id}/files`);
+  if (listing.files.some((f) => typeof f?.path !== "string" || typeof f.size !== "number")) throw notTheApi(client.host, `/projects/${id}/files`);
+  const attachments = listing.files.filter((f) => f.path.startsWith("attachments/")).length;
+  // Before the checks below: a file that is never written cannot stop the pull (C48-F7-CL-1).
+  listing.files = listing.files.filter((f) => !staysOnline(f.path));
   const seen = new Set<string>();
   for (const f of listing.files) {
-    if (typeof f?.path !== "string" || typeof f.size !== "number") throw notTheApi(client.host, `/projects/${id}/files`);
     const why = badPath(f.path);
     if (why) throw new TreeError(`the server named the path ${JSON.stringify(printable(f.path))}: ${why}; nothing was written`);
     if (seen.has(f.path.toLowerCase())) throw new TreeError(`the server named ${JSON.stringify(printable(f.path))} twice; nothing was written`);
@@ -158,6 +164,7 @@ async function pullInto(
   writeProjectFile(root, { ...owner, base_version: version });
   ctx.status?.("");
   ctx.out(`Pulled ${printable(project.name)} at ${version.slice(0, 7)}: ${listing.files.length} files into ${root}\n`);
+  if (attachments) ctx.out(`Not pulled: ${attachments} files in attachments/. They stay online, and a push keeps them.\n`);
   if (plan.changed.length) ctx.out(`Wrote over ${plan.changed.length} files with changes of your own, or that kli did not write:\n${names(plan.changed)}`);
   if (plan.remove.length) ctx.out(`Removed ${plan.remove.length} files that the project no longer has:\n${names(plan.remove)}`);
   if (plan.kept.length) {

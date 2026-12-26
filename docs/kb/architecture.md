@@ -51,7 +51,9 @@ platform's public API, `/api/v1` (C28 D4, the credential-only mount). It is publ
   since CL-4: a command imports no other command): the listing's version (the newest), its files from the code zip at that
   version (`src/archive.ts` `readZip`: the builder's export, under one root folder; a link entry, a bad CRC or size is
   refused), so a pull is a few requests however many files there are (CL-g2; one request a file ran into the key's 120 a
-  minute). From the file route: the root files up to 1 MB that the export writes itself or may rewrite (`exportWrites`:
+  minute). The top-level `attachments/` and `.packages/`, which that export leaves out, leave the listing before any check
+  (`staysOnline`): they are not written, a folder of that name on the disk is not touched, and one line says how many
+  attachments stay online (C48-F7-CL-1). From the file route: the root files up to 1 MB that the export writes itself or may rewrite (`exportWrites`:
   `package.json`, `.env*`, `.npmrc`, `EXPORT.md`; the builder's `apps/api/src/export.ts`: a change to what it rewrites is
   a change here),
   and any file the zip lacks or holds at another size; one neither can give refuses the pull. The zip also gives the modes:
@@ -80,10 +82,11 @@ platform's public API, `/api/v1` (C28 D4, the credential-only mount). It is publ
   (C39-F8-CL-g244). A folder where a file goes gives way when the removals empty it; otherwise it, or a link, refuses the
   pull before any change, also with `--force`.
 - `push [dir]` (CL-3, F4 AC3, hub F3's slice): refused without `.kliezer/project.json`, and on a host that is not the key's
-  (`assertSameHost`). `walkTree` leaves out exactly the builder's `pushSkipped` (`tree.ts`, as
+  (`assertSameHost`). `walkTree` leaves out the builder's `pushSkipped` (`tree.ts`, as
   `apps/api/src/push.ts`: `dist/` at the root; `.git`, `node_modules`, `.kliezer` anywhere; a last segment `.env*`; the
-  top-level `.builder/` and `attachments/`, all case-sensitive; the four template-owned `src/api/` files in any case), which
-  the platform keeps from the head, and the root `.gitignore`'s rules (nested `.gitignore` files are not read). A path the
+  top-level `.builder/` and `attachments/`, all case-sensitive; the four template-owned `src/api/` files in any case) and
+  the top-level `.packages/` (the builder would take it, but no pull renews the copy an older kli left, so a push could
+  put an old package layer over a newer one: C48-F7-CL-1), which the platform keeps from the head, and the root `.gitignore`'s rules (nested `.gitignore` files are not read). A path the
   CLI will not send although the platform would not keep it (those names in another case, `Dist/`, a `.env*` folder) is
   refused by name (`refusedPath`): leaving it out would delete it from the new version (CL-4, avi-devx P3 on cli#4); listed
   in `.gitignore` it is left out on purpose. A folder is judged as a file inside it; a link or another non-regular file is refused with its path; the limits of
@@ -130,7 +133,7 @@ platform's public API, `/api/v1` (C28 D4, the credential-only mount). It is publ
   commit SHA with the tag in a comment (`actions/checkout@<sha> # v4.4.0`, the SHAs the other repos pin); local `./…` and
   `vibe-devx/*` references may stay on a branch. A Dependabot or by-hand bump changes the SHA and the comment together.
   It also holds `fixtures-check.yml` to its token rules: dispatch and schedule only, `ref: main`, the `fixtures`
-  environment, no input read (C39-F5-CL-g60).
+  environment, no input read (C39-F5-CL-g60); and `release.yml` to one job in the `npm` environment (C48-F7-CL-2).
 - `test/dev.test.ts` runs `dev` with the programs faked (`ctx.spawn`, `ask`, `onInterrupt`): the Admin and Editor paths,
   the environment npm and Vite get, the pull, Ctrl-C.
 - `test/pull-record.test.ts`: a second pull after changes on both sides (what is removed, kept and named, a cut-off pull).
@@ -151,7 +154,8 @@ platform's public API, `/api/v1` (C28 D4, the credential-only mount). It is publ
 
 ## Release
 
-- `.github/workflows/release.yml` (CL-5, F4 AC6, D9) runs only on a pushed `v*` tag. First, before `npm ci`, the tagged
+- `.github/workflows/release.yml` (CL-5, F4 AC6, D9) runs only on a pushed `v*` tag. Its one job names the GitHub
+  environment `npm`, so nothing of it starts before the PO approves the run (C48-F7-CL-2). First, before `npm ci`, the tagged
   commit must be on `origin/main`, and a failed fetch stops the release (C39-F8-CL-g207). Then `npm ci`, typecheck
   and test on Node 22, the tag must be `v` + `package.json` `version`, then on Node 24 (npm 11.5.1 or later, checked)
   `npm publish --dry-run` and `npm publish --provenance --access public`. The job alone has `id-token: write`; there is no
@@ -160,9 +164,12 @@ platform's public API, `/api/v1` (C28 D4, the credential-only mount). It is publ
   order, the absence of a token and the packed files (`npm pack --dry-run`: only `dist/`, `README.md`, `package.json`).
 - `prepublishOnly` (`scripts/release-guard.mjs`) refuses `npm publish` unless `GITHUB_WORKFLOW_REF` is this repo's
   `release.yml` at a `refs/tags/v…` ref, which replaces the old `private: true`.
-- Needs from the PO, outside the repo: the npm scope `@kliezer`, and the trusted publisher for `@kliezer/cli`
-  (organization `vibe-devx`, repository `cli`, workflow `release.yml`, no environment). npm sets a trusted publisher up on
+- Needs from the PO, outside the repo: the npm scope `@kliezer`; the GitHub environment `npm` with the PO as required
+  reviewer, no administrator bypass and `v*` tags only (made before the workflow names it: GitHub creates a missing one
+  without a reviewer); and the trusted publisher for `@kliezer/cli`
+  (organization `vibe-devx`, repository `cli`, workflow `release.yml`, environment `npm`). npm sets a trusted publisher up on
   a package that exists, and generates provenance only from a public repository; `--provenance` makes a publish from a
   private one fail (E422) rather than ship without it.
-- To release: a PR sets `version`, then the PO pushes the tag `v<version>` on `main` (D17). A bad release is deprecated on
+- To release: a PR sets `version`, then the PO pushes the tag `v<version>` on `main` (D17) and approves the waiting run
+  in the repo's Actions tab. A bad release is deprecated on
   npm and the previous version re-tagged `latest`.

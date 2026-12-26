@@ -111,6 +111,7 @@ describe("push", () => {
       "config/.env.production": "SECRET=3",
       ".builder/state.json": "the builder's own",
       "attachments/brief.pdf": "the client's raw file",
+      ".packages/package-lock.json": "the package layer",
       "src/api/http-backend.js": "template-owned: the platform puts the template's copy",
       "src/api/extra.js": "sent: not template-owned",
       "debug.log": "l",
@@ -395,6 +396,35 @@ describe("round trip on the fake server", () => {
       "src/api/extra.js": "mine",
     });
     expect(readFileSync(join(dir, ".kliezer/project.json"), "utf8")).toContain(V2);
+  });
+
+  it("C48-F7-CL-1: a push after a pull keeps the attachments and the package layer on the server", async () => {
+    const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0, 1, 2, 0xff]);
+    const s = state({ "a.txt": "v1", "attachments/1-1-logo.png": PNG, ".packages/package-lock.json": "V1" }, ["attachments/1-1-logo.png"]);
+    api = await startProject(s, {
+      // As the builder's push: `attachments/` always from the head, `.packages/` only when the push holds none.
+      push: ({ seen }) => {
+        const sent = new Map([...readTarGz(seen.body)].map(([p, f]) => [p, f.data]));
+        const top = (p: string) => p.split("/")[0]!;
+        const layer = [...sent.keys()].some((p) => top(p) === ".packages");
+        const kept = [...s.files].filter(([p]) => top(p) === "attachments" || (top(p) === ".packages" && !layer));
+        s.files = new Map([...[...sent].filter(([p]) => top(p) !== "attachments"), ...kept]);
+        return { status: 202, json: { operation: "op_1" } };
+      },
+      getPush: () => done(),
+    });
+    // What an older kli left in the folder, and the agent has added a package since.
+    put({ ".packages/package-lock.json": "V1" });
+    s.files.set(".packages/package-lock.json", Buffer.from("V2"));
+    writeProjectFile(dir, { project_id: "p_1", base_version: V1, host: api.host });
+    await pull(["p_1", "app"], testContext(tmp, api.host).ctx);
+    writeFileSync(join(dir, "a.txt"), "v2");
+    await push(["app"], testContext(tmp, api.host).ctx);
+    expect(Object.fromEntries([...s.files].map(([p, d]) => [p, d.toString("latin1")]))).toEqual({
+      "a.txt": "v2",
+      "attachments/1-1-logo.png": PNG.toString("latin1"),
+      ".packages/package-lock.json": "V2",
+    });
   });
 
   it.runIf(process.platform !== "win32")("carry-in (avi-devx P3 on cli#4): a pulled 100755 file is pushed 0755 again", async () => {

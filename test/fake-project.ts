@@ -60,8 +60,10 @@ export async function startProject(s: ProjectState, extra: Record<string, Handle
       if (bad) return bad;
       const root = `${s.id}-${s.version!.slice(0, 7)}`;
       const entries = s.zip ?? [
-        // The builder's `exported()`: the version's own root `.env*`, `.npmrc` and `EXPORT.md` give way to the export's.
+        // The builder's `exported()`: the version's own root `.env*`, `.npmrc` and `EXPORT.md` give way to the export's, and
+        // the top-level `attachments/` and `.packages/` are left out.
         ...[...s.files]
+          .filter(([path]) => !["attachments", ".packages"].includes(path.split("/")[0]!))
           .filter(([path]) => !/^(\.env(\.[^/]*)?|\.npmrc|EXPORT\.md)$/.test(path))
           .map(([path, data]) => ({ path: `${root}/${path}`, data, mode: s.executable.has(path) ? 0o755 : 0o644 })),
         { path: `${root}/.env`, data: "VITE_API_URL=https://p-1.kliezer.app\n" },

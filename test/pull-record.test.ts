@@ -114,11 +114,25 @@ describe("C39-F8-CL-g226: a file deleted in the project", () => {
   });
 
   it("an ignored file stays: by the folder's .gitignore, the new version's, or push's own list", async () => {
-    await pulledAt({ "a.txt": "a", "mine.log": "1", "data/x.csv": "2", ".env.example": "3", "attachments/b.txt": "4" });
+    await pulledAt({ "a.txt": "a", "mine.log": "1", "data/x.csv": "2", ".env.example": "3" });
     write(".gitignore", "*.log\ndata/\n");
     head(V2, { "a.txt": "a" });
     await again();
-    expect(["mine.log", "data/x.csv", ".env.example", "attachments/b.txt"].map(read)).toEqual(["1", "2", "3", "4"]);
+    expect(["mine.log", "data/x.csv", ".env.example"].map(read)).toEqual(["1", "2", "3"]);
+  });
+
+  it("C48-F7-CL-1: attachments/ and .packages/ that an earlier kli pulled stay as they are, and are not called removed", async () => {
+    const online = { "attachments/b.txt": "4", ".packages/package.json": "5" };
+    await pulledAt({ "a.txt": "a", ...online });
+    const { pulled, ...rest } = JSON.parse(read(".kliezer/files.json")) as { pulled: Record<string, string[]> };
+    for (const [path, text] of Object.entries(online)) {
+      mkdirSync(join(dir, path, ".."), { recursive: true });
+      write(path, text);
+      pulled[path] = [sha256(Buffer.from(text))];
+    }
+    write(".kliezer/files.json", JSON.stringify({ ...rest, pulled }));
+    expect(await again()).not.toMatch(/Removed|Kept|Wrote over/);
+    expect(Object.keys(online).map(read)).toEqual(["4", "5"]);
   });
 
   it("an ignored file stays when only the new version's .gitignore names it", async () => {
