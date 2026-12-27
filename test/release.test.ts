@@ -159,6 +159,9 @@ describe("the tarball between the jobs", () => {
   // npm reads an `.npmrc` (the registry, a proxy) in the folder it runs in, and only cli.tgz is checked in the artifact.
   it("is downloaded into a folder of its own, where the publish job neither runs npm nor reads anything else", () => {
     expect(step("publish", "download the tarball")).toMatch(/\n {10}name: cli\n {10}path: release\n?$/);
+    // Before v7 the action's unzip lets a name with `..` in its middle out of `path`.
+    const version = /uses: actions\/download-artifact@[0-9a-f]{40} # v(\d+)\./.exec(step("publish", "download the tarball"))?.[1];
+    expect(Number(version)).toBeGreaterThanOrEqual(7);
     expect(jobText("publish")).not.toMatch(/working-directory|\bcd\b|--prefix/);
     const uses = jobText("publish").match(/[^\s"]*cli\.tgz/g);
     expect(uses?.filter((p) => !/^(\.\/)?release\/cli\.tgz$/.test(p))).toEqual(["::error::cli.tgz"]);

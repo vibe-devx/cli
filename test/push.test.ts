@@ -502,6 +502,20 @@ describe("round trip on the fake server", () => {
       expect(leftOut(await pushed())).toEqual([LINK]);
     });
 
+    // An older kli sent it before the builder's list had it: the platform kept its own copy, so those bytes are only here.
+    it("names one that is recorded as pushed, and the next pull stops for it (risk review P3)", async () => {
+      const s = await pulled({ "a.txt": "a" });
+      const file = join(dir, ".kliezer/files.json");
+      const record = JSON.parse(readFileSync(file, "utf8")) as { pulled: Record<string, string[]>; pushed: Record<string, string[]> };
+      delete record.pulled[LINK];
+      record.pushed[LINK] = [sha256(Buffer.from("mine"))];
+      put({ [LINK]: "mine", ".kliezer/files.json": JSON.stringify(record) });
+      expect(leftOut(await pushed())).toEqual([LINK]);
+      s.version = "3".repeat(40);
+      await expect(pull(["p_1", "app"], testContext(tmp, api!.host).ctx)).rejects.toThrow(`  ${LINK}\n`);
+      expect(readFileSync(join(dir, LINK), "utf8")).toBe("mine");
+    });
+
     it("a file larger than any a pull writes is changed without being read (Codex P2)", async () => {
       await startPush();
       put({ "a.txt": "a", ".gitignore": "data/\n", "data/big.csv": "" });

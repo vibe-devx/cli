@@ -8,6 +8,7 @@
     "src/pull-project.ts",
     "src/pull-record.ts",
     "src/push-record.ts",
+    "src/known-bytes.ts",
     "src/find-project.ts",
     "src/commands/push.ts",
     "src/commands/dev.ts",

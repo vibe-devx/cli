@@ -6,6 +6,7 @@
 import { createHash } from "node:crypto";
 import { lstatSync, readdirSync, readFileSync, rmdirSync, unlinkSync, type Stats } from "node:fs";
 import { join } from "node:path";
+import { knownBytes } from "./known-bytes.js";
 import { readKliezerFile, writeKliezerFile } from "./project-file.js";
 import { badPath, ignoredBy, parseGitignore, pushSkipped, TreeError } from "./tree.js";
 
@@ -149,8 +150,7 @@ export function planPull(root: string, owner: Owner, record: PullRecord | null, 
     stay.add(path);
   }
 
-  // By the lower-cased path: on a case-insensitive disk the file may be there under the name an earlier version had.
-  const known = new Set([pulled, pushed].flatMap((m) => [...m].flatMap(([p, list]) => list.map((sha) => `${sha} ${p.toLowerCase()}`))));
+  const known = knownBytes(record);
   const gone = new Set(plan.remove);
   const parents = new Set(plan.remove.flatMap((p) => p.split("/").slice(0, -1).map((_, i, a) => a.slice(0, i + 1).join("/"))));
   // The deepest first: a folder the removals leave empty goes with them (`removePulled`).

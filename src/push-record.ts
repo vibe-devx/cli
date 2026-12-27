@@ -1,6 +1,7 @@
 // What a push reads from `.kliezer/files.json` before it is sent, and writes there once it landed (C39-F8-CL-g226, g244;
 // C48-F7-CL-g1); the record itself is `pull-record.ts`.
 import { join } from "node:path";
+import { knownBytes } from "./known-bytes.js";
 import { ZIP_ENTRY_MAX } from "./pull-project.js";
 import { onDisk, readRecord, sameFile, stat, writeRecord, type Owner, type PullRecord } from "./pull-record.js";
 import { TEMPLATE_OWNED, templateOwned } from "./template-owned.js";
@@ -14,12 +15,12 @@ export function changedLeftOut(root: string, owner: Owner, sent: readonly string
   } catch {
     // Not readable is no record: it does not stop a push, and `recordPush` failing on it is the push's warning.
   }
-  const recorded = [record?.pulled, record?.pushed].flatMap((m) => [...(m ?? [])]);
-  const known = new Set(recorded.flatMap(([p, list]) => list.map((sha) => `${sha} ${p.toLowerCase()}`)));
+  const recorded = [...(record?.pulled.keys() ?? []), ...(record?.pushed.keys() ?? [])];
+  const known = knownBytes(record);
   const names = new Set(sent.map((p) => p.toLowerCase()));
   const left: string[] = [];
   // `skipped` first, for the name on the disk; it has a folder left out whole, not the template-owned file in it.
-  for (const group of [skipped.filter(templateOwned), recorded.map(([p]) => p), TEMPLATE_OWNED]) {
+  for (const group of [skipped.filter(templateOwned), recorded, TEMPLATE_OWNED]) {
     const more = [...new Set(group)].filter((p) => !names.has(p.toLowerCase()));
     left.push(...more);
     for (const p of more) names.add(p.toLowerCase());

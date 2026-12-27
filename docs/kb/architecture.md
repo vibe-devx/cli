@@ -104,8 +104,9 @@ platform's public API, `/api/v1` (C28 D4, the credential-only mount). It is publ
   change to the builder's list is a change to both files here. Before it sends, `push` names each file it leaves out that
   may hold the person's changes (`changedLeftOut`, `src/push-record.ts`): a template-owned one, or one the record names
   (a pulled `.env`, a file ignored since), whose bytes are not the recorded ones. What it leaves out that kli never wrote
-  (`node_modules/`, `dist/`) is not named. An
-  edited one keeps its `pulled` entry, so the next pull stops and names it.
+  (`node_modules/`, `dist/`) is not named. For a template-owned file only the `pulled` bytes count as recorded, in the push
+  and in the pull (`src/known-bytes.ts`): one an older kli sent is not in the project. An edited one keeps its `pulled`
+  entry, so the next pull stops and names it.
 - `dev [<project> [dir]]` (CL-4, F4 AC4, D8): the current folder's project, or the project's folder (`dir`, default
   `pull`'s), pulled first only when it is not that project's pull (the same `project_id` and host). An Admin or Owner key is
   asked (`ask`) whether to allow local development (`PUT …/local-dev {on: true}`: the runtime then takes
@@ -158,7 +159,7 @@ platform's public API, `/api/v1` (C28 D4, the credential-only mount). It is publ
   kept in step by hand (cli is public, and a public repo cannot call a private repo's reusable workflow); the copy still runs the
   hub's `scripts/risk-review.mjs`, checked out with the secret `HUB_READ_TOKEN`. A change to the hub's gate is copied here too; a PR changing a path in
   `.github/risk-paths.json` (the key's files, and since CL-3 pull, push, `tree.ts`, `archive.ts` and `project-file.ts`; since CL-4
-  `pull-project.ts`; since C39-F8-CL-g226 `pull-record.ts`, since C39-F8-CL-g244 `push-record.ts`; since CL-5 `dev.ts` and `scripts/release-guard.mjs`; since CL-g2 `find-project.ts`; since C48-F7-CL-g1 `template-owned.ts`; also `.github/`, `.cursor/`, `package.json`, `package-lock.json` and `renovate.json`) stays red until the lead adds `lead-reviewed` for its head. Required checks on `main`: `ci` and
+  `pull-project.ts`; since C39-F8-CL-g226 `pull-record.ts`, since C39-F8-CL-g244 `push-record.ts`; since CL-5 `dev.ts` and `scripts/release-guard.mjs`; since CL-g2 `find-project.ts`; since C48-F7-CL-g1 `template-owned.ts` and `known-bytes.ts`; also `.github/`, `.cursor/`, `package.json`, `package-lock.json` and `renovate.json`) stays red until the lead adds `lead-reviewed` for its head. Required checks on `main`: `ci` and
   `risk-review / risk-review` (branch protection is the PO's setting).
 
 ## Release
@@ -173,8 +174,9 @@ platform's public API, `/api/v1` (C28 D4, the credential-only mount). It is publ
 - `publish` needs both and names the GitHub environment `npm`, so it starts only once the PO approves the run
   (C48-F7-CL-2); it alone has `id-token: write`. It installs no package. `scripts/release-guard.mjs` is a step of its own,
   as npm runs `prepublishOnly` for a folder but not for a tarball. On Node 24 (npm 11.5.1 or later, checked) it downloads
-  the artifact into `release/`, never over the checkout (npm reads an `.npmrc` where it runs), refuses a tarball whose
-  SHA-256 is not the build's (a missing hash too), then runs `npm publish ./release/cli.tgz` with
+  the artifact into `release/`, never over the checkout (npm reads an `.npmrc` where it runs; the download action must be
+  v7 or later, an earlier one can write outside its `path`), refuses a tarball whose SHA-256 is not the build's (a missing
+  hash too), then runs `npm publish ./release/cli.tgz` with
   `--dry-run`, and with `--provenance --access public`. There is no npm token, no `registry-url` and no secret. A failed
   run's last step says nothing was published and which npm setting to check.
 - `test/release.test.ts` runs the main check in a throwaway repo and the pack and hash steps on a throwaway package, and
