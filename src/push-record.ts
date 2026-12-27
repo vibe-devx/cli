@@ -1,6 +1,44 @@
-// What a push that landed writes to `.kliezer/files.json` (C39-F8-CL-g226, g244); the record itself is `pull-record.ts`.
+// What a push reads from `.kliezer/files.json` before it is sent, and writes there once it landed (C39-F8-CL-g226, g244;
+// C48-F7-CL-g1); the record itself is `pull-record.ts`.
 import { join } from "node:path";
-import { readRecord, sameFile, stat, writeRecord, type Owner } from "./pull-record.js";
+import { knownBytes } from "./known-bytes.js";
+import { ZIP_ENTRY_MAX } from "./pull-project.js";
+import { onDisk, readRecord, sameFile, stat, writeRecord, type Owner, type PullRecord } from "./pull-record.js";
+import { TEMPLATE_OWNED, templateOwned } from "./template-owned.js";
+
+/** The files a push of `sent` leaves out although the person may have changed them, sorted: each template-owned one and
+ * each file kli once pulled or pushed, unless its bytes are the recorded ones. `skipped` is what the walk left out. */
+export function changedLeftOut(root: string, owner: Owner, sent: readonly string[], skipped: readonly string[]): string[] {
+  let record: PullRecord | null = null;
+  try {
+    record = readRecord(root, owner);
+  } catch {
+    // Not readable is no record: it does not stop a push, and `recordPush` failing on it is the push's warning.
+  }
+  const recorded = [...(record?.pulled.keys() ?? []), ...(record?.pushed.keys() ?? [])];
+  const known = knownBytes(record);
+  const names = new Set(sent.map((p) => p.toLowerCase()));
+  const left: string[] = [];
+  // `skipped` first, for the name on the disk; it has a folder left out whole, not the template-owned file in it.
+  for (const group of [skipped.filter(templateOwned), recorded, TEMPLATE_OWNED]) {
+    const more = [...new Set(group)].filter((p) => !names.has(p.toLowerCase()));
+    left.push(...more);
+    for (const p of more) names.add(p.toLowerCase());
+  }
+  const changed = (path: string) => {
+    try {
+      const st = stat(join(root, path));
+      // Deleted, or a folder now: that one's files are sent or left out under their own names, but not a template-owned one's.
+      if (!st || (st.isDirectory() && !templateOwned(path))) return false;
+      // No recorded file is that large, and one the push leaves out has no limit: not read into memory to find out.
+      if (st.size > ZIP_ENTRY_MAX) return true;
+      return !known.has(`${onDisk(root, path)} ${path.toLowerCase()}`);
+    } catch {
+      return true; // a link, a folder or an unreadable file is not what kli wrote
+    }
+  };
+  return left.filter(changed).sort();
+}
 
 /** After a push of `sent` (path → hash) landed: those bytes are the project's. A file the push left out keeps its entry
  * while it is there; one the person deleted loses it, so one they make there later is their own. */

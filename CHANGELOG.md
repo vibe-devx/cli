@@ -14,3 +14,8 @@
   attachments stay online: a pull does not write `attachments/`, says so, and leaves such a folder of yours as it is. The
   same goes for `.packages/`, the editor's own record of added packages. `kli push` sends neither, and the project keeps
   its own.
+- `kli push` names the files it leaves out that hold changes of yours: the nine that are the template's own (the ones under
+  `src/api/` and, new in the list, `src/components/AiNotice.jsx`, `src/components/PrivacyLink.jsx` and
+  `scripts/{notices,licence-texts,routes}.js`), and any other file of a pull or an earlier push that it leaves
+  out (`.env`, or one that `.gitignore` names). Your edit to the five new ones was sent before and lost without a word; it
+  now stays in your folder, and the next `kli pull` stops and names it.

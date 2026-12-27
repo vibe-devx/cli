@@ -6,6 +6,7 @@
 import { createHash } from "node:crypto";
 import { lstatSync, readdirSync, readFileSync, rmdirSync, unlinkSync, type Stats } from "node:fs";
 import { join } from "node:path";
+import { knownBytes } from "./known-bytes.js";
 import { readKliezerFile, writeKliezerFile } from "./project-file.js";
 import { badPath, ignoredBy, parseGitignore, pushSkipped, TreeError } from "./tree.js";
 
@@ -71,7 +72,7 @@ export function sameFile(root: string, p: string, q: string): boolean {
 
 /** The hash of the regular file at `path`, null when nothing is there; anything else on the way or at it is a TreeError.
  * A path in `gone` counts as already removed; `blocked` is told of a regular file where a folder goes, instead. */
-function onDisk(root: string, path: string, gone: ReadonlySet<string> = new Set(), blocked?: (file: string) => void): string | null {
+export function onDisk(root: string, path: string, gone: ReadonlySet<string> = new Set(), blocked?: (file: string) => void): string | null {
   const parts = path.split("/");
   for (let i = 1; i <= parts.length; i++) {
     const at = parts.slice(0, i).join("/");
@@ -149,8 +150,7 @@ export function planPull(root: string, owner: Owner, record: PullRecord | null, 
     stay.add(path);
   }
 
-  // By the lower-cased path: on a case-insensitive disk the file may be there under the name an earlier version had.
-  const known = new Set([pulled, pushed].flatMap((m) => [...m].flatMap(([p, list]) => list.map((sha) => `${sha} ${p.toLowerCase()}`))));
+  const known = knownBytes(record);
   const gone = new Set(plan.remove);
   const parents = new Set(plan.remove.flatMap((p) => p.split("/").slice(0, -1).map((_, i, a) => a.slice(0, i + 1).join("/"))));
   // The deepest first: a folder the removals leave empty goes with them (`removePulled`).

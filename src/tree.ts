@@ -7,6 +7,7 @@
 // before a byte is read.
 import { closeSync, constants, fchmodSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, writeSync, type Stats } from "node:fs";
 import { join } from "node:path";
+import { templateOwned } from "./template-owned.js";
 
 const NOFOLLOW = constants.O_NOFOLLOW ?? 0;
 
@@ -76,10 +77,6 @@ export function writeInside(root: string, path: string, data: Uint8Array, mode =
 
 // ---- the tree push sends ----
 
-/** The builder's `TEMPLATE_OWNED_FILES` (`@builder/template` `src/owned.ts`): a push never writes them, the platform puts
- * the template's copy in their place. */
-const TEMPLATE_OWNED = ["src/api/http-backend.js", "src/api/session.js", "src/api/local-backend.js", "src/api/client.js"];
-
 /** What the platform never writes from a push, as the builder's `pushSkipped` (`apps/api/src/push.ts`, over `pushIgnored`
  * in `archive.ts`): `.git/`, `node_modules/`, `.kliezer/` at any depth, a top-level `dist/`, a last segment `.env*` (all
  * case-sensitive), the top-level `.builder/` and `attachments/`, and the template-owned files in any case; and `.packages/`,
@@ -87,8 +84,7 @@ const TEMPLATE_OWNED = ["src/api/http-backend.js", "src/api/session.js", "src/ap
 export function pushSkipped(path: string): boolean {
   const parts = path.split("/");
   const ignored = parts[0] === "dist" || parts.some((p, i) => p === ".git" || p === "node_modules" || p === ".kliezer" || (i === parts.length - 1 && p.startsWith(".env")));
-  const lower = path.toLowerCase();
-  return ignored || [".builder", "attachments", ".packages"].includes(parts[0]!) || TEMPLATE_OWNED.some((o) => lower === o || lower.startsWith(`${o}/`));
+  return ignored || [".builder", "attachments", ".packages"].includes(parts[0]!) || templateOwned(path);
 }
 
 /** Why the CLI will not send `path` although the platform would neither skip nor keep it (so leaving it out would delete
@@ -168,8 +164,9 @@ export interface TreeFile {
   executable: boolean;
 }
 
-/** The files `push` sends from `root`, sorted, with the limits checked on their `lstat` sizes. */
-export function walkTree(root: string): TreeFile[] {
+/** The files `push` sends from `root`, sorted, with the limits checked on their `lstat` sizes. `onSkip` is told of each
+ * file it leaves out, and of a folder left out whole. */
+export function walkTree(root: string, onSkip: (path: string) => void): TreeFile[] {
   let rules: Rule[] = [];
   try {
     const st = lstatSync(join(root, ".gitignore"));
@@ -187,7 +184,10 @@ export function walkTree(root: string): TreeFile[] {
       const isDir = st.isDirectory();
       // The builder's rules name files; a folder is judged as a file inside it (`.env.d/` is not a last segment).
       const probe = isDir ? `${path}/-` : path;
-      if (pushSkipped(probe) || ignoredBy(rules, path, isDir)) continue;
+      if (pushSkipped(probe) || ignoredBy(rules, path, isDir)) {
+        onSkip(path);
+        continue;
+      }
       const refused = refusedPath(probe);
       if (refused) {
         throw new TreeError(

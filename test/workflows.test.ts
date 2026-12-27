@@ -95,18 +95,38 @@ describe("fixtures-check.yml keeps its token on main", () => {
 });
 
 // C48-F7-CL-2: a release waits for an approval on GitHub. The reviewer and the rules are the `npm` environment's settings,
-// outside the repo; the workflow's part is that its one job, the one that can publish, names it.
+// outside the repo; the workflow's part is that the one job that can publish names it. C48-F7-CL-g1: that job is not the one
+// that installs and runs the development packages.
 describe("release.yml waits for the npm environment's approval", () => {
   const text = readFileSync(new URL("release.yml", dir), "utf8");
   const jobs = text.slice(text.indexOf("\njobs:\n"));
+  const [build, check, publish] = jobs.split(/^ {2}[\w-]+:$/m).slice(1);
 
-  it("has one job, and it names `environment: npm`", () => {
-    expect(jobs.match(/^ {2}[\w-]+:$/gm)).toEqual(["  release:"]);
-    expect(jobs.match(/^\s*environment:.*$/gm)).toEqual(["    environment: npm"]);
+  it("has a build job, a check job, and a publish job that needs both", () => {
+    expect(jobs.match(/^ {2}[\w-]+:$/gm)).toEqual(["  build:", "  check:", "  publish:"]);
+    // Not beside the build: that one first refuses a tag that is not on main, before any package is installed.
+    expect(check).toMatch(/^ {4}needs: build$/m);
+    expect(publish).toMatch(/^ {4}needs: \[build, check\]$/m);
+  });
+
+  it("gives `environment: npm` and the right to publish to the publish job only", () => {
+    expect(publish!.match(/^\s*environment:.*$/gm)).toEqual(["    environment: npm"]);
+    expect(publish).toMatch(/^ {4}permissions:\n {6}contents: read\n {6}id-token: write\n {4}steps:$/m);
+    expect(build! + check!).not.toMatch(/^\s*environment:/m);
+    expect(build).toMatch(/^ {4}permissions:\n {6}contents: read\n {4}outputs:$/m);
+    expect(check).toMatch(/^ {4}permissions:\n {6}contents: read\n {4}steps:$/m);
+    expect(text.match(/^\s*id-token:.*$/gm)).toHaveLength(1);
   });
 
   it("names that environment in the publisher setting a failed run says to check", () => {
     expect(text).toContain("(organization vibe-devx, repository cli, workflow release.yml, environment npm)");
     expect(text).not.toContain("no environment");
   });
+});
+
+// C48-F7-CL-g1 (audit X-SUPPLY-07): what decides which packages a build installs, and the review bot's own instructions, wait
+// for the lead's review like the code that handles the key.
+it("the package files, Renovate's rules and the review bot's instructions are risk paths", () => {
+  const { paths } = JSON.parse(readFileSync(new URL("../risk-paths.json", dir), "utf8")) as { paths: string[] };
+  expect(paths).toEqual(expect.arrayContaining(["package.json", "package-lock.json", "renovate.json", ".cursor/", ".github/", "src/template-owned.ts"]));
 });

@@ -1,9 +1,11 @@
 # The release (C28-F4-CL-5, F4 AC6, hub C28 D9): a tag `v*` publishes @kliezer/cli to npm through trusted publishing
-# (OIDC) with provenance. No npm token exists in the repo or its secrets: `npm publish` trades this job's OIDC token
+# (OIDC) with provenance. No npm token exists in the repo or its secrets: `npm publish` trades the publish job's OIDC token
 # (`id-token: write`) for a one-time publish credential. Without the trusted publisher on npmjs.com (@kliezer/cli →
 # vibe-devx/cli, workflow `release.yml`, environment `npm`) the publish step fails and nothing is published; the last step
-# says so. Only tag pushes run it: no pull_request, no workflow_dispatch, no branches. The job waits for an approval: the
-# `npm` environment (repository settings) has a required reviewer (C48-F7-CL-2).
+# says so. Only tag pushes run it: no pull_request, no workflow_dispatch, no branches.
+# Three jobs (C48-F7-CL-g1), and the development packages run only in the two that cannot publish: `build` makes the
+# tarball, `check` runs the typecheck and the tests, and `publish` installs nothing and publishes that tarball. It waits for
+# an approval: the `npm` environment (repository settings) has a required reviewer (C48-F7-CL-2).
 name: release
 on:
   push:
@@ -17,15 +19,13 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  release:
-    # Trusted publishing needs a GitHub-hosted runner.
+  build:
     runs-on: ubuntu-24.04
-    # It must exist before a tag is pushed: GitHub makes a missing one, without a reviewer.
-    environment: npm
     timeout-minutes: 15
     permissions:
       contents: read
-      id-token: write
+    outputs:
+      sha256: ${{ steps.pack.outputs.sha256 }}
     steps:
       - name: checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -46,14 +46,66 @@ jobs:
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
+      - name: tag is the version
+        run: test "$GITHUB_REF_NAME" = "v$(node -p 'require("./package.json").version')"
+      # No package needs its install script on Linux, so none runs before the tarball is made.
       - name: install
-        run: npm ci
+        run: npm ci --ignore-scripts
+      # Of the development packages only the compiler runs in this job, so no other has a part in the tarball or its hash.
+      - name: pack
+        id: pack
+        run: |
+          npm run build
+          mv "$(npm pack --silent)" cli.tgz
+          echo "sha256=$(shasum -a 256 cli.tgz | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+      - name: upload the tarball
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: cli
+          path: cli.tgz
+          if-no-files-found: error
+
+  # A job of its own: the packages it runs share no runner with the tarball's hash.
+  check:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: node 22
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+      - name: install
+        run: npm ci --ignore-scripts
       - name: typecheck
         run: npm run typecheck
       - name: test
         run: npm test
-      - name: tag is the version
-        run: test "$GITHUB_REF_NAME" = "v$(node -p 'require("./package.json").version')"
+
+  publish:
+    needs: [build, check]
+    # Trusted publishing needs a GitHub-hosted runner.
+    runs-on: ubuntu-24.04
+    # It must exist before a tag is pushed: GitHub makes a missing one, without a reviewer.
+    environment: npm
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      # Its own step: npm runs `prepublishOnly` when it publishes a folder, not a tarball.
+      - name: release guard
+        run: node scripts/release-guard.mjs
       # Trusted publishing needs npm 11.5.1 or later; Node 24 brings npm 11. No registry-url: setup-node would write an
       # .npmrc that reads NODE_AUTH_TOKEN, and no token is used here.
       - name: node 24
@@ -62,10 +114,25 @@ jobs:
           node-version: 24
       - name: npm 11.5.1 or later
         run: node -e 'const [a,b,c]=process.argv[1].split(".").map(Number); process.exit(a>11||(a===11&&(b>5||(b===5&&c>=1)))?0:1)' "$(npm -v)"
+      # Into a folder of its own, never over the checkout: npm reads an `.npmrc` where it runs, and of the artifact only
+      # cli.tgz is checked. v7 or later: an earlier one can write outside `path`.
+      - name: download the tarball
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: cli
+          path: release
+      - name: tarball is the build job's
+        env:
+          SHA256: ${{ needs.build.outputs.sha256 }}
+        run: |
+          echo "$SHA256  release/cli.tgz" | shasum -a 256 --check --strict || {
+            echo "::error::cli.tgz is not the tarball the build job made."
+            exit 1
+          }
       - name: publish dry run
-        run: npm publish --dry-run --provenance --access public
+        run: npm publish ./release/cli.tgz --dry-run --provenance --access public
       - name: publish
-        run: npm publish --provenance --access public
+        run: npm publish ./release/cli.tgz --provenance --access public
       - name: say what failed
         if: failure()
         run: |
