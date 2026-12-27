@@ -1,6 +1,6 @@
 // `kliezer push [dir]` (C28-F4-CL-3; hub C28 F4 AC3, F3's contract slice): packs the pulled folder's tree (`tree.ts`:
 // what the platform keeps from the head and `.gitignore` left out, a path it would lose refused, links refused, the
-// limits checked before reading),
+// limits checked before reading), names the files it left out that hold the person's changes (C48-F7-CL-g1),
 // sends it as a tar.gz with `base_version` and one `Idempotency-Key` for this push, then polls `GET …/push/:operation`
 // until `done` or `failed`. A dropped connection or `409 in_progress` sends the same request again with the same key, so
 // the platform makes at most one push of it. Only `done` moves `base_version`; every failure prints what to do.
@@ -12,7 +12,7 @@ import { signedIn, type Context } from "../context.js";
 import { readProjectFile, writeProjectFile } from "../project-file.js";
 import type { Push } from "../sdk.js";
 import { sha256 } from "../pull-record.js";
-import { recordPush } from "../push-record.js";
+import { changedLeftOut, recordPush } from "../push-record.js";
 import { LIMITS, readTreeFile, TreeError, walkTree } from "../tree.js";
 
 const USAGE = "usage: kli push [dir]";
@@ -33,7 +33,8 @@ export async function push(args: string[], ctx: Context): Promise<void> {
   assertSameHost(client.host, pf.host);
   const sleep = ctx.sleep ?? sleepReal;
 
-  const tree = walkTree(root);
+  const skipped: string[] = [];
+  const tree = walkTree(root, (path) => skipped.push(path));
   const entries = tree.map((f) => ({ path: f.path, data: readTreeFile(root, f), executable: f.executable }));
   const body = tarGz(
     entries,
@@ -57,6 +58,13 @@ export async function push(args: string[], ctx: Context): Promise<void> {
   };
 
   ctx.out(`Pushing ${tree.length} files (${body.length} bytes) on ${pf.base_version.slice(0, 7)}…\n`);
+  // Before the push is sent: a check that fails may fail for want of one of these.
+  const changed = changedLeftOut(root, pf, tree.map((f) => f.path), skipped);
+  if (changed.length) {
+    ctx.out(
+      `Left out ${changed.length} files that are not as kli last wrote or pushed them (or that it has no record of). kli never sends them, or .gitignore names them: the new version will not have your changes to them.\n${changed.map((p) => `  ${printable(p)}\n`).join("")}`,
+    );
+  }
   let operation: string;
   try {
     const op = await retrying("sending", () => client.sdk.push({ id: pf.project_id, base: pf.base_version, idempotencyKey: key }, body));

@@ -1,7 +1,7 @@
 ---
 summary: CLI layout — the @kliezer/cli package and its kli bin (alias kliezer) (src/index.ts, built to dist/), the commands, the client, the stored key, the SDK pinned from the platform's OpenAPI document, and the tests and CI (ci, risk-review) that hold it
 covers: [package.json, package-lock.json, .oxlintrc.json, standards/oxlint.base.json, standards/clock-lint.mjs, standards/clock-lint.d.mts, tsconfig.json, tsconfig.build.json, src/, test/, contracts/, scripts/, .github/workflows/ci.yml, .github/workflows/fixtures-check.yml, .github/workflows/risk-review.yml, .github/workflows/risk-review-gate.yml, .github/workflows/release.yml, .github/risk-paths.json, .cursor/BUGBOT.md, README.md, .hotspots.json, vitest.config.ts, vitest.global-setup.ts, renovate.json]
-updated: 2026-12-26
+updated: 2026-12-27
 ---
 # CLI architecture
 
@@ -84,7 +84,7 @@ platform's public API, `/api/v1` (C28 D4, the credential-only mount). It is publ
 - `push [dir]` (CL-3, F4 AC3, hub F3's slice): refused without `.kliezer/project.json`, and on a host that is not the key's
   (`assertSameHost`). `walkTree` leaves out the builder's `pushSkipped` (`tree.ts`, as
   `apps/api/src/push.ts`: `dist/` at the root; `.git`, `node_modules`, `.kliezer` anywhere; a last segment `.env*`; the
-  top-level `.builder/` and `attachments/`, all case-sensitive; the four template-owned `src/api/` files in any case) and
+  top-level `.builder/` and `attachments/`, all case-sensitive; the nine template-owned files in any case, next item) and
   the top-level `.packages/` (the builder would take it, but no pull renews the copy an older kli left, so a push could
   put an old package layer over a newer one: C48-F7-CL-1), which the platform keeps from the head, and the root `.gitignore`'s rules (nested `.gitignore` files are not read). A path the
   CLI will not send although the platform would not keep it (those names in another case, `Dist/`, a `.env*` folder) is
@@ -98,6 +98,14 @@ platform's public API, `/api/v1` (C28 D4, the credential-only mount). It is publ
   `schema_change_needs_agent`: the changes and the editor link; `activation_failed {step}`, `busy`, …); other codes go to
   `describeError`. The SDK takes the push's body as `Uint8Array` (`pin.mjs`: a non-JSON request body is bytes with its
   media type, `SdkRequest.contentType`).
+- The template-owned files (`src/template-owned.ts`, C48-F7-CL-g1) are the builder's `TEMPLATE_OWNED_FILES`: the platform
+  puts the template's copy of each in every version. `contracts/template-owned.json` is the pinned copy of that list, with
+  the builder commit it was read at; a test holds the two equal. Nothing compares the pin with the builder's `main`: a
+  change to the builder's list is a change to both files here. Before it sends, `push` names each file it leaves out that
+  may hold the person's changes (`changedLeftOut`, `src/push-record.ts`): a template-owned one, or one the record names
+  (a pulled `.env`, a file ignored since), whose bytes are not the recorded ones. What it leaves out that kli never wrote
+  (`node_modules/`, `dist/`) is not named. An
+  edited one keeps its `pulled` entry, so the next pull stops and names it.
 - `dev [<project> [dir]]` (CL-4, F4 AC4, D8): the current folder's project, or the project's folder (`dir`, default
   `pull`'s), pulled first only when it is not that project's pull (the same `project_id` and host). An Admin or Owner key is
   asked (`ask`) whether to allow local development (`PUT …/local-dev {on: true}`: the runtime then takes
@@ -133,7 +141,8 @@ platform's public API, `/api/v1` (C28 D4, the credential-only mount). It is publ
   commit SHA with the tag in a comment (`actions/checkout@<sha> # v4.4.0`, the SHAs the other repos pin); local `./…` and
   `vibe-devx/*` references may stay on a branch. A Dependabot or by-hand bump changes the SHA and the comment together.
   It also holds `fixtures-check.yml` to its token rules: dispatch and schedule only, `ref: main`, the `fixtures`
-  environment, no input read (C39-F5-CL-g60); and `release.yml` to one job in the `npm` environment (C48-F7-CL-2).
+  environment, no input read (C39-F5-CL-g60); `release.yml` to a `build` job without the publish permission and a `publish`
+  job, alone in the `npm` environment (C48-F7-CL-2, C48-F7-CL-g1); and the package files to the risk paths.
 - `test/dev.test.ts` runs `dev` with the programs faked (`ctx.spawn`, `ask`, `onInterrupt`): the Admin and Editor paths,
   the environment npm and Vite get, the pull, Ctrl-C.
 - `test/pull-record.test.ts`: a second pull after changes on both sides (what is removed, kept and named, a cut-off pull).
@@ -149,20 +158,26 @@ platform's public API, `/api/v1` (C28 D4, the credential-only mount). It is publ
   kept in step by hand (cli is public, and a public repo cannot call a private repo's reusable workflow); the copy still runs the
   hub's `scripts/risk-review.mjs`, checked out with the secret `HUB_READ_TOKEN`. A change to the hub's gate is copied here too; a PR changing a path in
   `.github/risk-paths.json` (the key's files, and since CL-3 pull, push, `tree.ts`, `archive.ts` and `project-file.ts`; since CL-4
-  `pull-project.ts`; since C39-F8-CL-g226 `pull-record.ts`, since C39-F8-CL-g244 `push-record.ts`; since CL-5 `dev.ts` and `scripts/release-guard.mjs`; since CL-g2 `find-project.ts`; also `.github/`, `package.json` and `package-lock.json`) stays red until the lead adds `lead-reviewed` for its head. Required checks on `main`: `ci` and
+  `pull-project.ts`; since C39-F8-CL-g226 `pull-record.ts`, since C39-F8-CL-g244 `push-record.ts`; since CL-5 `dev.ts` and `scripts/release-guard.mjs`; since CL-g2 `find-project.ts`; since C48-F7-CL-g1 `template-owned.ts`; also `.github/`, `.cursor/`, `package.json`, `package-lock.json` and `renovate.json`) stays red until the lead adds `lead-reviewed` for its head. Required checks on `main`: `ci` and
   `risk-review / risk-review` (branch protection is the PO's setting).
 
 ## Release
 
-- `.github/workflows/release.yml` (CL-5, F4 AC6, D9) runs only on a pushed `v*` tag. Its one job names the GitHub
-  environment `npm`, so nothing of it starts before the PO approves the run (C48-F7-CL-2). First, before `npm ci`, the tagged
-  commit must be on `origin/main`, and a failed fetch stops the release (C39-F8-CL-g207). Then `npm ci`, typecheck
-  and test on Node 22, the tag must be `v` + `package.json` `version`, then on Node 24 (npm 11.5.1 or later, checked)
-  `npm publish --dry-run` and `npm publish --provenance --access public`. The job alone has `id-token: write`; there is no
-  npm token, no `registry-url` and no secret. A failed run's last step says nothing was published and which npm setting to
-  check. `test/release.test.ts` runs the main check in a throwaway repo and holds the trigger, the permissions, the step
-  order, the absence of a token and the packed files (`npm pack --dry-run`: only `dist/`, `README.md`, `package.json`).
-- `prepublishOnly` (`scripts/release-guard.mjs`) refuses `npm publish` unless `GITHUB_WORKFLOW_REF` is this repo's
+- `.github/workflows/release.yml` (CL-5, F4 AC6, D9) runs only on a pushed `v*` tag, as two jobs (C48-F7-CL-g1).
+- `build` has a read-only token and no environment, and starts at once. First, before `npm ci`, the tagged commit must be on
+  `origin/main`, and a failed fetch stops the release (C39-F8-CL-g207); the tag must be `v` + `package.json` `version`.
+  Then, on Node 22, `npm ci --ignore-scripts`, the compile and `npm pack`: the tarball's SHA-256 becomes the job's output
+  and the tarball an artifact before typecheck and the tests run.
+- `publish` needs `build` and names the GitHub environment `npm`, so it starts only once the PO approves the run
+  (C48-F7-CL-2); it alone has `id-token: write`. It installs no package. `scripts/release-guard.mjs` is a step of its own,
+  as npm runs `prepublishOnly` for a folder but not for a tarball. On Node 24 (npm 11.5.1 or later, checked) it downloads
+  the tarball, refuses one whose SHA-256 is not the build's (a missing hash too), then runs `npm publish ./cli.tgz` with
+  `--dry-run`, and with `--provenance --access public`. There is no npm token, no `registry-url` and no secret. A failed
+  run's last step says nothing was published and which npm setting to check.
+- `test/release.test.ts` runs the main check in a throwaway repo and the pack and hash steps on a throwaway package, and
+  holds the trigger, the permissions, the step order, the absence of a token and of a package run in `publish`, and the
+  packed files (`npm pack --dry-run`: only `dist/`, `README.md`, `package.json`).
+- `prepublishOnly` runs the same guard for a publish by hand: it refuses unless `GITHUB_WORKFLOW_REF` is this repo's
   `release.yml` at a `refs/tags/v…` ref, which replaces the old `private: true`.
 - Needs from the PO, outside the repo: the npm scope `@kliezer`; the GitHub environment `npm` with the PO as required
   reviewer, no administrator bypass and `v*` tags only (made before the workflow names it: GitHub creates a missing one

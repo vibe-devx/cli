@@ -1,0 +1,17 @@
+{
+  "note": "The builder's TEMPLATE_OWNED_FILES, copied by hand from `path` at `commit`. When that list changes, change this copy and src/template-owned.ts together: test/push.test.ts holds the two equal.",
+  "repo": "vibe-devx/builder",
+  "path": "packages/template/src/owned.ts",
+  "commit": "9e07aa5ea37a5089d4c99dce11ed90d0460bc97b",
+  "files": [
+    "src/api/http-backend.js",
+    "src/api/session.js",
+    "src/api/local-backend.js",
+    "src/api/client.js",
+    "src/components/AiNotice.jsx",
+    "scripts/notices.js",
+    "scripts/licence-texts.js",
+    "src/components/PrivacyLink.jsx",
+    "scripts/routes.js"
+  ]
+}

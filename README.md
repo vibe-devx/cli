@@ -41,6 +41,10 @@ A second `kli pull` into the same folder removes the files that were deleted in 
 not changed them since. It keeps and names the ones you changed or added; delete those yourself, or the next push adds
 them back. Files that `.gitignore` names, and others that `kli push` never sends, stay.
 
+A few files are the template's own, the same in every app (such as `src/api/client.js` and `scripts/routes.js`): each
+version gets the template's copy, so `kli push` does not send yours. If you changed one, the push names it, as it does
+any other file of a pull that you changed and it leaves out (`.env`, or one that `.gitignore` names).
+
 If you changed a file that the pull would write over, `kli pull` changes nothing and lists such files. Copy your changes
 elsewhere, then run it again with `--force`, which writes over them and names them. Changes you already pushed do not count. In a folder
 that an older version of kli pulled there is no record of what kli wrote, so every file that differs from the project's

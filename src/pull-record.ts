@@ -71,7 +71,7 @@ export function sameFile(root: string, p: string, q: string): boolean {
 
 /** The hash of the regular file at `path`, null when nothing is there; anything else on the way or at it is a TreeError.
  * A path in `gone` counts as already removed; `blocked` is told of a regular file where a folder goes, instead. */
-function onDisk(root: string, path: string, gone: ReadonlySet<string> = new Set(), blocked?: (file: string) => void): string | null {
+export function onDisk(root: string, path: string, gone: ReadonlySet<string> = new Set(), blocked?: (file: string) => void): string | null {
   const parts = path.split("/");
   for (let i = 1; i <= parts.length; i++) {
     const at = parts.slice(0, i).join("/");

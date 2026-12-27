@@ -10,6 +10,7 @@ import { describeError } from "../src/client.js";
 import { pull } from "../src/commands/pull.js";
 import { POLL_LIMIT_MS, push } from "../src/commands/push.js";
 import { readProjectFile, writeProjectFile } from "../src/project-file.js";
+import { TEMPLATE_OWNED } from "../src/template-owned.js";
 import { readTarGz, testContext, type Answer, type FakeApi, type Handler, type Seen } from "./fake-api.js";
 import { startProject, state, V1, V2 } from "./fake-project.js";
 
@@ -424,6 +425,84 @@ describe("round trip on the fake server", () => {
       "a.txt": "v2",
       "attachments/1-1-logo.png": PNG.toString("latin1"),
       ".packages/package-lock.json": "V2",
+    });
+  });
+
+  describe("C48-F7-CL-g1: a push names the files it left out that are not as kli pulled them", () => {
+    const pinned = JSON.parse(readFileSync(new URL("../contracts/template-owned.json", import.meta.url), "utf8")) as { files: string[] };
+    const NOTICE = "src/components/AiNotice.jsx";
+    const LINK = "src/components/PrivacyLink.jsx";
+    const template = Object.fromEntries(pinned.files.map((p) => [p, "template"]));
+
+    /** The project with `files` and every template-owned file, pulled; a push keeps those from the head, as the platform does. */
+    async function pulled(files: Record<string, string>) {
+      const s = state({ ...template, ...files });
+      api = await startProject(s, { push: () => ({ status: 202, json: { operation: "op_1" } }), getPush: () => done() });
+      await pull(["p_1", "app"], testContext(tmp, api.host).ctx);
+      return s;
+    }
+    async function pushed(): Promise<string> {
+      const t = testContext(tmp, api!.host);
+      await push(["app"], t.ctx);
+      return t.out.join("");
+    }
+    /** The lines under the push's "Left out" line, null when it printed none. */
+    const leftOut = (out: string) => /^Left out (\d+) files .*\n((?: {2}.*\n)+)/m.exec(out)?.[2]!.trimEnd().split("\n").map((l) => l.slice(2)) ?? null;
+
+    it("the CLI's list is the pinned copy of the builder's", () => {
+      expect(pinned.files).toHaveLength(9);
+      expect(TEMPLATE_OWNED).toEqual(pinned.files);
+    });
+
+    it("every template-owned file: an edit is not sent, the push names it, and the next pull stops and names it", async () => {
+      const s = await pulled({ "a.txt": "a" });
+      put(Object.fromEntries(pinned.files.map((p) => [p, "mine"])));
+      const out = await pushed();
+      expect([...sent(pushes()[0]!).keys()]).toEqual(["a.txt"]);
+      expect(leftOut(out)).toEqual([...pinned.files].sort());
+      s.version = "3".repeat(40);
+      const refused = await pull(["p_1", "app"], testContext(tmp, api!.host).ctx).catch((err: Error) => err.message);
+      for (const path of pinned.files) expect(refused).toContain(`  ${path}\n`);
+      expect(readFileSync(join(dir, LINK), "utf8")).toBe("mine");
+    });
+
+    it("names only the edited ones, and says nothing when there is none", async () => {
+      await pulled({ "a.txt": "a" });
+      put({ "node_modules/x.js": "x", ".env": "SECRET=1" });
+      expect(leftOut(await pushed())).toBeNull();
+      put({ [LINK]: "mine" });
+      expect(leftOut(await pushed())).toEqual([LINK]);
+    });
+
+    it("names an edited file that push never sends or .gitignore names, when kli pulled or pushed it", async () => {
+      await pulled({ "a.txt": "a", ".env.example": "KEY=", "data/x.csv": "1", "data/y.csv": "1" });
+      put({ "mine.log": "1" });
+      await pushed();
+      put({ ".gitignore": "data/\n*.log\n", ".env.example": "KEY=\nMORE=", "data/x.csv": "2", "mine.log": "2", "other.log": "never pushed" });
+      expect(leftOut(await pushed())).toEqual([".env.example", "data/x.csv", "mine.log"]);
+    });
+
+    it("names a template-owned file kli has no record of: the person's own, or an older kli's pull", async () => {
+      await startPush();
+      put({ "a.txt": "a", [NOTICE]: "mine", "Scripts/Routes.js": "in another case" });
+      expect(leftOut(await pushed())).toEqual(["Scripts/Routes.js", NOTICE]);
+    });
+
+    it("names a link or a folder in such a file's place, and not a deleted file or one that became a folder that is sent", async () => {
+      await pulled({ "a.txt": "a", b: "b" });
+      for (const path of [NOTICE, LINK, "scripts/routes.js", "b"]) unlinkSync(join(dir, path));
+      symlinkSync("../../a.txt", join(dir, NOTICE));
+      put({ [`${LINK}/x.js`]: "x", "b/c.txt": "c" });
+      expect(leftOut(await pushed())).toEqual([NOTICE, LINK]);
+      expect([...sent(pushes()[0]!).keys()]).toEqual(["a.txt", "b/c.txt"]);
+    });
+
+    it("names them before the push is sent, so a refused push says it too", async () => {
+      await startPush({ polls: [failed({ code: "checks_failed", message: "The push failed its checks", checks: [{ name: "build", ok: false, output: "no such prop" }] })] });
+      put({ "a.txt": "a", [LINK]: "mine" });
+      const t = testContext(tmp, api!.host);
+      await expect(push(["app"], t.ctx)).rejects.toThrow("no such prop");
+      expect(leftOut(t.out.join(""))).toEqual([LINK]);
     });
   });
 

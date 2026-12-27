@@ -1,6 +1,35 @@
-// What a push that landed writes to `.kliezer/files.json` (C39-F8-CL-g226, g244); the record itself is `pull-record.ts`.
+// What a push reads from `.kliezer/files.json` before it is sent, and writes there once it landed (C39-F8-CL-g226, g244;
+// C48-F7-CL-g1); the record itself is `pull-record.ts`.
 import { join } from "node:path";
-import { readRecord, sameFile, stat, writeRecord, type Owner } from "./pull-record.js";
+import { onDisk, readRecord, sameFile, stat, writeRecord, type Owner, type PullRecord } from "./pull-record.js";
+import { templateOwned } from "./template-owned.js";
+
+/** The files a push of `sent` leaves out although the person may have changed them, sorted: each template-owned one of
+ * `skipped` and each file kli once pulled or pushed, unless its bytes are the recorded ones. */
+export function changedLeftOut(root: string, owner: Owner, sent: readonly string[], skipped: readonly string[]): string[] {
+  let record: PullRecord | null = null;
+  try {
+    record = readRecord(root, owner);
+  } catch {
+    // Not readable is no record: it does not stop a push, and `recordPush` failing on it is the push's warning.
+  }
+  const recorded = [record?.pulled, record?.pushed].flatMap((m) => [...(m ?? [])]);
+  const known = new Set(recorded.flatMap(([p, list]) => list.map((sha) => `${sha} ${p.toLowerCase()}`)));
+  const owned = skipped.filter(templateOwned);
+  const named = new Set([...sent, ...owned].map((p) => p.toLowerCase()));
+  const rest = recorded.map(([p]) => p).filter((p) => !named.has(p.toLowerCase()));
+  const changed = (path: string) => {
+    try {
+      const st = stat(join(root, path));
+      // Deleted, or a folder now: that one's files are sent or left out under their own names, but not a template-owned one's.
+      if (!st || (st.isDirectory() && !templateOwned(path))) return false;
+      return !known.has(`${onDisk(root, path)} ${path.toLowerCase()}`);
+    } catch {
+      return true; // a link, a folder or an unreadable file is not what kli wrote
+    }
+  };
+  return [...new Set([...owned, ...rest])].filter(changed).sort();
+}
 
 /** After a push of `sent` (path → hash) landed: those bytes are the project's. A file the push left out keeps its entry
  * while it is there; one the person deleted loses it, so one they make there later is their own. */
