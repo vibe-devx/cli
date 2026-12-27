@@ -141,8 +141,8 @@ platform's public API, `/api/v1` (C28 D4, the credential-only mount). It is publ
   commit SHA with the tag in a comment (`actions/checkout@<sha> # v4.4.0`, the SHAs the other repos pin); local `./…` and
   `vibe-devx/*` references may stay on a branch. A Dependabot or by-hand bump changes the SHA and the comment together.
   It also holds `fixtures-check.yml` to its token rules: dispatch and schedule only, `ref: main`, the `fixtures`
-  environment, no input read (C39-F5-CL-g60); `release.yml` to a `build` job without the publish permission and a `publish`
-  job, alone in the `npm` environment (C48-F7-CL-2, C48-F7-CL-g1); and the package files to the risk paths.
+  environment, no input read (C39-F5-CL-g60); `release.yml` to a `build` and a `check` job without the publish permission and
+  a `publish` job, alone in the `npm` environment (C48-F7-CL-2, C48-F7-CL-g1); and the package files to the risk paths.
 - `test/dev.test.ts` runs `dev` with the programs faked (`ctx.spawn`, `ask`, `onInterrupt`): the Admin and Editor paths,
   the environment npm and Vite get, the pull, Ctrl-C.
 - `test/pull-record.test.ts`: a second pull after changes on both sides (what is removed, kept and named, a cut-off pull).
@@ -163,15 +163,18 @@ platform's public API, `/api/v1` (C28 D4, the credential-only mount). It is publ
 
 ## Release
 
-- `.github/workflows/release.yml` (CL-5, F4 AC6, D9) runs only on a pushed `v*` tag, as two jobs (C48-F7-CL-g1).
+- `.github/workflows/release.yml` (CL-5, F4 AC6, D9) runs only on a pushed `v*` tag, as three jobs (C48-F7-CL-g1).
 - `build` has a read-only token and no environment, and starts at once. First, before `npm ci`, the tagged commit must be on
   `origin/main`, and a failed fetch stops the release (C39-F8-CL-g207); the tag must be `v` + `package.json` `version`.
   Then, on Node 22, `npm ci --ignore-scripts`, the compile and `npm pack`: the tarball's SHA-256 becomes the job's output
-  and the tarball an artifact before typecheck and the tests run.
-- `publish` needs `build` and names the GitHub environment `npm`, so it starts only once the PO approves the run
+  and the tarball an artifact.
+- `check` needs `build` (so the tag was checked before it installs) and runs typecheck and the tests, with the same rights:
+  on its own runner, their packages cannot change the hash.
+- `publish` needs both and names the GitHub environment `npm`, so it starts only once the PO approves the run
   (C48-F7-CL-2); it alone has `id-token: write`. It installs no package. `scripts/release-guard.mjs` is a step of its own,
   as npm runs `prepublishOnly` for a folder but not for a tarball. On Node 24 (npm 11.5.1 or later, checked) it downloads
-  the tarball, refuses one whose SHA-256 is not the build's (a missing hash too), then runs `npm publish ./cli.tgz` with
+  the artifact into `release/`, never over the checkout (npm reads an `.npmrc` where it runs), refuses a tarball whose
+  SHA-256 is not the build's (a missing hash too), then runs `npm publish ./release/cli.tgz` with
   `--dry-run`, and with `--provenance --access public`. There is no npm token, no `registry-url` and no secret. A failed
   run's last step says nothing was published and which npm setting to check.
 - `test/release.test.ts` runs the main check in a throwaway repo and the pack and hash steps on a throwaway package, and

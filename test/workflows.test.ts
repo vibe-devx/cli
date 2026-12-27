@@ -100,18 +100,21 @@ describe("fixtures-check.yml keeps its token on main", () => {
 describe("release.yml waits for the npm environment's approval", () => {
   const text = readFileSync(new URL("release.yml", dir), "utf8");
   const jobs = text.slice(text.indexOf("\njobs:\n"));
-  const [build, publish] = jobs.split(/^ {2}[\w-]+:$/m).slice(1);
+  const [build, check, publish] = jobs.split(/^ {2}[\w-]+:$/m).slice(1);
 
-  it("has a build job and a publish job that needs it", () => {
-    expect(jobs.match(/^ {2}[\w-]+:$/gm)).toEqual(["  build:", "  publish:"]);
-    expect(publish).toMatch(/^ {4}needs: build$/m);
+  it("has a build job, a check job, and a publish job that needs both", () => {
+    expect(jobs.match(/^ {2}[\w-]+:$/gm)).toEqual(["  build:", "  check:", "  publish:"]);
+    // Not beside the build: that one first refuses a tag that is not on main, before any package is installed.
+    expect(check).toMatch(/^ {4}needs: build$/m);
+    expect(publish).toMatch(/^ {4}needs: \[build, check\]$/m);
   });
 
   it("gives `environment: npm` and the right to publish to the publish job only", () => {
     expect(publish!.match(/^\s*environment:.*$/gm)).toEqual(["    environment: npm"]);
     expect(publish).toMatch(/^ {4}permissions:\n {6}contents: read\n {6}id-token: write\n {4}steps:$/m);
-    expect(build).not.toMatch(/^\s*environment:/m);
+    expect(build! + check!).not.toMatch(/^\s*environment:/m);
     expect(build).toMatch(/^ {4}permissions:\n {6}contents: read\n {4}outputs:$/m);
+    expect(check).toMatch(/^ {4}permissions:\n {6}contents: read\n {4}steps:$/m);
     expect(text.match(/^\s*id-token:.*$/gm)).toHaveLength(1);
   });
 

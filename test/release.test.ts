@@ -2,7 +2,7 @@
 // publishing (OIDC) with provenance and no token; the package holds only `dist/`, `README.md` and `package.json`; a publish
 // outside that workflow is refused. The workflow is read as text (no YAML dependency): every step has a `name:`.
 import { spawnSync } from "node:child_process";
-import { appendFileSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -21,7 +21,7 @@ const code = uncommented(release);
 const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as Record<string, unknown>;
 
 // A job's text, and its step names in order, each with the text up to the next step.
-type Job = "build" | "publish";
+type Job = "build" | "check" | "publish";
 const jobText = (job: Job) => code.split(/^ {2}(?=[\w-]+:$)/m).find((t) => t.startsWith(`${job}:\n`)) ?? "";
 function steps(job: Job): { name: string; body: string }[] {
   const parts = jobText(job).split(/\n {6}- name: /).slice(1);
@@ -44,7 +44,7 @@ describe("release workflow", () => {
   });
 
   it("publishes the build job's tarball with --provenance and --access public", () => {
-    expect(step("publish", "publish")).toMatch(/^ {8}run: npm publish \.\/cli\.tgz --provenance --access public$/m);
+    expect(step("publish", "publish")).toMatch(/^ {8}run: npm publish \.\/release\/cli\.tgz --provenance --access public$/m);
   });
 
   it("names no npm token and sets no registry-url", () => {
@@ -55,8 +55,7 @@ describe("release workflow", () => {
     expect(code).not.toMatch(/secrets\./);
   });
 
-  // C48-F7-CL-g1: the tarball is made and uploaded before the linter and the tests run, so their packages cannot change it.
-  it("orders the build job: the checks on the tag, the tarball, then the typecheck and the tests", () => {
+  it("orders the build job: the checks on the tag, then the tarball", () => {
     expect(steps("build").map((s) => s.name)).toEqual([
       "checkout",
       "tagged commit is on main",
@@ -65,11 +64,15 @@ describe("release workflow", () => {
       "install",
       "pack",
       "upload the tarball",
-      "typecheck",
-      "test",
     ]);
     expect(step("build", "install")).toMatch(/^ {8}run: npm ci --ignore-scripts$/m);
     expect(jobText("build")).not.toContain("npm publish");
+  });
+
+  // C48-F7-CL-g1: on a runner of their own, so the linter's and the tests' packages cannot change the tarball's hash.
+  it("runs the typecheck and the tests in a job that is not the one that makes the tarball", () => {
+    expect(steps("check").map((s) => s.name)).toEqual(["checkout", "node 22", "install", "typecheck", "test"]);
+    expect(jobText("build")).not.toMatch(/npm (test|run typecheck|run lint)/);
   });
 
   // Fails safely when the trusted publisher is not configured: the publish is the last step that can publish, after every
@@ -103,7 +106,7 @@ describe("release workflow", () => {
     expect(step("publish", "release guard")).toMatch(/^ {8}run: node scripts\/release-guard\.mjs$/m);
   });
 
-  it.each(["build", "publish"] as const)("checks out without keeping the GitHub token (%s)", (job) => {
+  it.each(["build", "check", "publish"] as const)("checks out without keeping the GitHub token (%s)", (job) => {
     expect(step(job, "checkout")).toContain("persist-credentials: false");
   });
 
@@ -116,10 +119,13 @@ describe("release workflow", () => {
 describe("the tarball between the jobs", () => {
   let dir: string;
   const bash = (body: string, env: Record<string, string>) => spawnSync("bash", ["-e", "-c", script(body)], { cwd: dir, encoding: "utf8", env: { ...process.env, ...env } });
+  /** The pack step, then the artifact's way to the folder the publish job downloads it into. */
   const pack = () => {
     const output = join(dir, "output");
     const run = bash(step("build", "pack"), { GITHUB_OUTPUT: output });
     expect(run.status, run.stderr).toBe(0);
+    mkdirSync(join(dir, "release"));
+    renameSync(join(dir, "cli.tgz"), join(dir, "release/cli.tgz"));
     return /^sha256=([0-9a-f]{64})\n$/.exec(readFileSync(output, "utf8"))?.[1] ?? "";
   };
   const check = (sha256: string) => bash(step("publish", "tarball is the build job's"), { SHA256: sha256 });
@@ -133,13 +139,13 @@ describe("the tarball between the jobs", () => {
   it("is built, packed as cli.tgz, and passes with the hash the build job gave", () => {
     const run = check(pack());
     expect(run.status, run.stderr).toBe(0);
-    expect(spawnSync("tar", ["-tzf", "cli.tgz"], { cwd: dir, encoding: "utf8" }).stdout).toContain("package/built.txt");
+    expect(spawnSync("tar", ["-tzf", "release/cli.tgz"], { cwd: dir, encoding: "utf8" }).stdout).toContain("package/built.txt");
   });
 
   it("is refused when it changed after the build, or when no hash came with it", () => {
     const sha256 = pack();
     expect(check("").status).not.toBe(0);
-    appendFileSync(join(dir, "cli.tgz"), "x");
+    appendFileSync(join(dir, "release/cli.tgz"), "x");
     expect(check(sha256).status).not.toBe(0);
   });
 
@@ -147,8 +153,15 @@ describe("the tarball between the jobs", () => {
     expect(step("build", "pack")).toMatch(/^ {8}id: pack$/m);
     expect(jobText("build")).toContain("\n    outputs:\n      sha256: ${{ steps.pack.outputs.sha256 }}\n");
     expect(step("publish", "tarball is the build job's")).toContain("SHA256: ${{ needs.build.outputs.sha256 }}\n");
-    expect(step("build", "upload the tarball")).toMatch(/\n {10}name: cli\n {10}path: cli\.tgz\n {10}if-no-files-found: error\n?$/);
-    expect(step("publish", "download the tarball")).toMatch(/\n {10}name: cli\n?$/);
+    expect(step("build", "upload the tarball")).toMatch(/\n {10}name: cli\n {10}path: cli\.tgz\n {10}if-no-files-found: error\n*$/);
+  });
+
+  // npm reads an `.npmrc` (the registry, a proxy) in the folder it runs in, and only cli.tgz is checked in the artifact.
+  it("is downloaded into a folder of its own, where the publish job neither runs npm nor reads anything else", () => {
+    expect(step("publish", "download the tarball")).toMatch(/\n {10}name: cli\n {10}path: release\n?$/);
+    expect(jobText("publish")).not.toMatch(/working-directory|\bcd\b|--prefix/);
+    const uses = jobText("publish").match(/[^\s"]*cli\.tgz/g);
+    expect(uses?.filter((p) => !/^(\.\/)?release\/cli\.tgz$/.test(p))).toEqual(["::error::cli.tgz"]);
   });
 });
 
