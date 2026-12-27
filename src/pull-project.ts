@@ -17,7 +17,7 @@ import { badPath, TreeError, writeInside } from "./tree.js";
 /** The text route cuts a file at 1 MB; larger files come from the zip. */
 const TEXT_MAX = 1024 * 1024;
 /** No single file of a version is taken larger than this from the zip. */
-const ZIP_ENTRY_MAX = 64 * 1024 * 1024;
+export const ZIP_ENTRY_MAX = 64 * 1024 * 1024;
 
 /** A root file the builder's export writes itself (`.env*`, `.npmrc`, `EXPORT.md`) or may rewrite (`package.json`, to add
  * font dependencies): the zip's is not the version's (the builder's `apps/api/src/export.ts`). */

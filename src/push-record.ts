@@ -1,6 +1,7 @@
 // What a push reads from `.kliezer/files.json` before it is sent, and writes there once it landed (C39-F8-CL-g226, g244;
 // C48-F7-CL-g1); the record itself is `pull-record.ts`.
 import { join } from "node:path";
+import { ZIP_ENTRY_MAX } from "./pull-project.js";
 import { onDisk, readRecord, sameFile, stat, writeRecord, type Owner, type PullRecord } from "./pull-record.js";
 import { TEMPLATE_OWNED, templateOwned } from "./template-owned.js";
 
@@ -28,6 +29,8 @@ export function changedLeftOut(root: string, owner: Owner, sent: readonly string
       const st = stat(join(root, path));
       // Deleted, or a folder now: that one's files are sent or left out under their own names, but not a template-owned one's.
       if (!st || (st.isDirectory() && !templateOwned(path))) return false;
+      // No recorded file is that large, and one the push leaves out has no limit: not read into memory to find out.
+      if (st.size > ZIP_ENTRY_MAX) return true;
       return !known.has(`${onDisk(root, path)} ${path.toLowerCase()}`);
     } catch {
       return true; // a link, a folder or an unreadable file is not what kli wrote

@@ -2,7 +2,7 @@
 // it sends (read back independently, `readTarGz`), the ignore rules, links and limits refused before anything is sent,
 // one Idempotency-Key per push across retries, the polled answers, and `base_version` moving only on `done`.
 import { randomBytes } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, truncateSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -10,6 +10,8 @@ import { describeError } from "../src/client.js";
 import { pull } from "../src/commands/pull.js";
 import { POLL_LIMIT_MS, push } from "../src/commands/push.js";
 import { readProjectFile, writeProjectFile } from "../src/project-file.js";
+import { ZIP_ENTRY_MAX } from "../src/pull-project.js";
+import { sha256 } from "../src/pull-record.js";
 import { TEMPLATE_OWNED } from "../src/template-owned.js";
 import { readTarGz, testContext, type Answer, type FakeApi, type Handler, type Seen } from "./fake-api.js";
 import { startProject, state, V1, V2 } from "./fake-project.js";
@@ -498,6 +500,16 @@ describe("round trip on the fake server", () => {
       await startPush();
       put({ "a.txt": "a", ".gitignore": "src/components/\n", [LINK]: "mine", "src/components/Own.jsx": "never pushed" });
       expect(leftOut(await pushed())).toEqual([LINK]);
+    });
+
+    it("a file larger than any a pull writes is changed without being read (Codex P2)", async () => {
+      await startPush();
+      put({ "a.txt": "a", ".gitignore": "data/\n", "data/big.csv": "" });
+      truncateSync(join(dir, "data/big.csv"), ZIP_ENTRY_MAX + 1);
+      // Its own hash as the record: only a push that does not read it can call it changed.
+      const sha = sha256(Buffer.alloc(ZIP_ENTRY_MAX + 1));
+      put({ ".kliezer/files.json": JSON.stringify({ project_id: "p_1", host: api!.host, pulled: { "data/big.csv": [sha] }, pushed: {} }) });
+      expect(leftOut(await pushed())).toEqual(["data/big.csv"]);
     });
 
     it("names a link or a folder in such a file's place, and not a deleted file or one that became a folder that is sent", async () => {
