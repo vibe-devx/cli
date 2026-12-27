@@ -2,10 +2,10 @@
 // C48-F7-CL-g1); the record itself is `pull-record.ts`.
 import { join } from "node:path";
 import { onDisk, readRecord, sameFile, stat, writeRecord, type Owner, type PullRecord } from "./pull-record.js";
-import { templateOwned } from "./template-owned.js";
+import { TEMPLATE_OWNED, templateOwned } from "./template-owned.js";
 
-/** The files a push of `sent` leaves out although the person may have changed them, sorted: each template-owned one of
- * `skipped` and each file kli once pulled or pushed, unless its bytes are the recorded ones. */
+/** The files a push of `sent` leaves out although the person may have changed them, sorted: each template-owned one and
+ * each file kli once pulled or pushed, unless its bytes are the recorded ones. `skipped` is what the walk left out. */
 export function changedLeftOut(root: string, owner: Owner, sent: readonly string[], skipped: readonly string[]): string[] {
   let record: PullRecord | null = null;
   try {
@@ -15,9 +15,14 @@ export function changedLeftOut(root: string, owner: Owner, sent: readonly string
   }
   const recorded = [record?.pulled, record?.pushed].flatMap((m) => [...(m ?? [])]);
   const known = new Set(recorded.flatMap(([p, list]) => list.map((sha) => `${sha} ${p.toLowerCase()}`)));
-  const owned = skipped.filter(templateOwned);
-  const named = new Set([...sent, ...owned].map((p) => p.toLowerCase()));
-  const rest = recorded.map(([p]) => p).filter((p) => !named.has(p.toLowerCase()));
+  const names = new Set(sent.map((p) => p.toLowerCase()));
+  const left: string[] = [];
+  // `skipped` first, for the name on the disk; it has a folder left out whole, not the template-owned file in it.
+  for (const group of [skipped.filter(templateOwned), recorded.map(([p]) => p), TEMPLATE_OWNED]) {
+    const more = [...new Set(group)].filter((p) => !names.has(p.toLowerCase()));
+    left.push(...more);
+    for (const p of more) names.add(p.toLowerCase());
+  }
   const changed = (path: string) => {
     try {
       const st = stat(join(root, path));
@@ -28,7 +33,7 @@ export function changedLeftOut(root: string, owner: Owner, sent: readonly string
       return true; // a link, a folder or an unreadable file is not what kli wrote
     }
   };
-  return [...new Set([...owned, ...rest])].filter(changed).sort();
+  return left.filter(changed).sort();
 }
 
 /** After a push of `sent` (path → hash) landed: those bytes are the project's. A file the push left out keeps its entry

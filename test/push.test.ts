@@ -488,6 +488,18 @@ describe("round trip on the fake server", () => {
       expect(leftOut(await pushed())).toEqual(["Scripts/Routes.js", NOTICE]);
     });
 
+    it("names an edited one in a folder that .gitignore names (Codex P2)", async () => {
+      await pulled({ "a.txt": "a" });
+      put({ ".gitignore": "src/components/\n", [LINK]: "mine" });
+      expect(leftOut(await pushed())).toEqual([LINK]);
+    });
+
+    it("names one in such a folder also when kli has no record of it (Codex P2)", async () => {
+      await startPush();
+      put({ "a.txt": "a", ".gitignore": "src/components/\n", [LINK]: "mine", "src/components/Own.jsx": "never pushed" });
+      expect(leftOut(await pushed())).toEqual([LINK]);
+    });
+
     it("names a link or a folder in such a file's place, and not a deleted file or one that became a folder that is sent", async () => {
       await pulled({ "a.txt": "a", b: "b" });
       for (const path of [NOTICE, LINK, "scripts/routes.js", "b"]) unlinkSync(join(dir, path));
