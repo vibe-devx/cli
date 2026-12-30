@@ -36,11 +36,11 @@ const TEXT_MAX = 1024 * 1024;
 
 export async function startProject(s: ProjectState, extra: Record<string, Handler> = {}): Promise<FakeApi> {
   const wrongVersion = (v: string | null): Answer | null =>
-    v === s.version ? null : { status: 404, json: { code: "unknown_version", message: `fake: version ${v} is not ${s.version}` } };
+    v === s.version ? null : { status: 404, json: { code: "version_not_found", message: `fake: version ${v} is not ${s.version}` } };
   return startFakeApi(KEY, {
-    // As the platform: an id it does not know (a project's name too) is a 404 without a code.
+    // As the platform: an id it does not know (a project's name too) is `404 project_not_found`.
     getProject: ({ params }) =>
-      params.id === s.id ? { json: { ...project(s.id, s.name), head_version: s.version } } : { status: 404, json: { message: "Project not found" } },
+      params.id === s.id ? { json: { ...project(s.id, s.name), head_version: s.version } } : { status: 404, json: { code: "project_not_found", message: "Project not found" } },
     listProjects: () => ({ json: { projects: [{ ...project(s.id, s.name), head_version: s.version }], next: null } }),
     listFiles: ({ query }) => {
       if (query.has("version")) return { status: 400, json: { message: "fake: pull asks for the newest" } };
@@ -51,7 +51,7 @@ export async function startProject(s: ProjectState, extra: Record<string, Handle
       if (bad) return bad;
       const path = query.get("path")!;
       const d = s.files.get(path);
-      if (!d) return { status: 404, json: { code: "not_found", message: "no file" } };
+      if (!d) return { status: 404, json: { code: "file_not_found", message: "no file" } };
       if (s.binary.has(path)) return { status: 415, json: { code: "binary", message: "Binary file" } };
       return d.length > TEXT_MAX ? { text: d.subarray(0, TEXT_MAX).toString("utf8"), headers: { "x-truncated": "true" } } : { text: d.toString("utf8") };
     },

@@ -1920,7 +1920,7 @@
     },
     "responses": {
       "E400": {
-        "description": "`bad_cursor`: a cursor this API did not give; `bad_idempotency_key`: an Idempotency-Key that is not 1 to 100 visible ASCII characters; `(none)`: a body or query that does not fit",
+        "description": "`bad_cursor`: a cursor this API did not give; `bad_idempotency_key`: an Idempotency-Key that is not 1 to 100 visible ASCII characters; `bad_request`: a value the editor refuses as malformed; `(none)`: a body or query that does not fit",
         "content": {
           "application/json": {
             "schema": {
@@ -1934,7 +1934,8 @@
                   "type": "string",
                   "examples": [
                     "bad_cursor",
-                    "bad_idempotency_key"
+                    "bad_idempotency_key",
+                    "bad_request"
                   ]
                 }
               }
@@ -2016,7 +2017,7 @@
         }
       },
       "E404": {
-        "description": "`not_found`: no such project in the credential's workspace, turn or route",
+        "description": "`not_found`: no such turn or route; `project_not_found`: no such project in the credential's workspace; `workspace_not_found`: the maker is no longer in the credential's workspace; `version_not_found`: no such version of the project; `file_not_found`: no such file in the version",
         "content": {
           "application/json": {
             "schema": {
@@ -2029,7 +2030,11 @@
                 "code": {
                   "type": "string",
                   "examples": [
-                    "not_found"
+                    "not_found",
+                    "project_not_found",
+                    "workspace_not_found",
+                    "version_not_found",
+                    "file_not_found"
                   ]
                 }
               }
@@ -2169,7 +2174,7 @@
         }
       },
       "E503": {
-        "description": "`credentials_unavailable`: the credential store cannot be read; `rate_limit_unavailable`: the rate limit cannot be counted; `idempotency_unavailable`: the operation record cannot be written (nothing sent)",
+        "description": "`credentials_unavailable`: the credential store cannot be read; `rate_limit_unavailable`: the rate limit cannot be counted; `idempotency_unavailable`: the operation record cannot be written (nothing sent); `wake_failed`: a promote or a push whose app could not be woken (nothing started); `publishing_unavailable`: publishing is not set up on this server",
         "content": {
           "application/json": {
             "schema": {
@@ -2184,7 +2189,9 @@
                   "examples": [
                     "credentials_unavailable",
                     "rate_limit_unavailable",
-                    "idempotency_unavailable"
+                    "idempotency_unavailable",
+                    "wake_failed",
+                    "publishing_unavailable"
                   ]
                 }
               }
