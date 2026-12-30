@@ -2,7 +2,7 @@
 /* eslint-disable */
 
 /** SHA-256 of the pinned document's canonical JSON. */
-export const CONTRACT_SHA256 = "301bab5ef5ceefb3e6d86147989919a1e6ae2aa320cb33f36291e2ce8c562540";
+export const CONTRACT_SHA256 = "ee455cfcfa3f7845ce3679c98e309561a60bb57e700003758656a10ede5f1491";
 
 export type ErrorBody = {
   message: string;

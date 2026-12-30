@@ -148,6 +148,12 @@ describe("refusals", () => {
     expect(describeError(await client.sdk.getMe().catch((e) => e))).toMatch(hint);
   });
 
+  it("C50-F3-CL-1: a code the CLI has never seen shows the server's message and the code, with no next step", async () => {
+    const f = fakeFetch([json(409, { code: "never_seen_before", message: "The shelf is full.", reason: "wait" })]);
+    const client = createClient({ host: "https://app.kliezer.com", key: KEY, fetch: f.fn });
+    expect(describeError(await client.sdk.getMe().catch((e) => e))).toBe("The shelf is full. (never_seen_before)");
+  });
+
   it("an HTML answer (a proxy page) is a clear error naming the host, for a 200 and for a refusal", async () => {
     const html = (status: number) => () => new Response("<html>Sign in to the Wi-Fi</html>", { status, headers: { "content-type": "text/html; charset=utf-8" } });
     const f = fakeFetch([html(200), html(502)]);

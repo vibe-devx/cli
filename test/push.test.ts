@@ -290,6 +290,14 @@ describe("push", () => {
       expect(base()).toBe(V1);
     });
 
+    it("C50-F3-CL-1: a push refused with a code the CLI has never seen shows the server's message; base_version unchanged", async () => {
+      put({ "a.txt": "a" });
+      await startPush({ post: [{ status: 409, json: { code: "never_seen_before", message: "The shelf is full." } }] });
+      const err = await push(["app"], testContext(tmp, api!.host).ctx).catch((e: unknown) => e);
+      expect(describeError(err)).toBe("The shelf is full. (never_seen_before)");
+      expect(base()).toBe(V1);
+    });
+
     it("409 in_progress: waits Retry-After and sends again with the same Idempotency-Key", async () => {
       put({ "a.txt": "a" });
       await startPush({ post: [{ status: 409, json: { code: "in_progress", message: "Still running." }, headers: { "retry-after": "3" } }] });
