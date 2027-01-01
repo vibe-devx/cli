@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0
 
 - `kli pull` into a pulled folder removes the files that were deleted in the project, so the next `kli push` no longer
   brings them back. Only a file that an earlier pull wrote and that you have not changed since is removed; one you changed
@@ -19,3 +19,5 @@
   `scripts/{notices,licence-texts,routes}.js`), and any other file of a pull or an earlier push that it leaves
   out (`.env`, or one that `.gitignore` names). Your edit to the five new ones was sent before and lost without a word; it
   now stays in your folder, and the next `kli pull` stops and names it.
+- The typed client (`@kliezer/cli/sdk`) has `publishStaging` and `promote`, and a project says whether it has a staging
+  site (`staging`).
